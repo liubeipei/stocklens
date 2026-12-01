@@ -1,0 +1,12 @@
+.DS_Store
+.env
+.env.local
+.venv/
+.deploy/
+node_modules/
+dist/
+.next/
+.wrangler/
+__pycache__/
+.pytest_cache/
+*.pyc
