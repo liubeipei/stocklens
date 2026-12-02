@@ -1,0 +1,137 @@
+{
+  "researched_at": "2026-12-02",
+  "bloggers": [
+    {
+      "id": "eastmoney-ztzg",
+      "name": "中泰证券资管",
+      "platform": "eastmoney",
+      "home_url": "https://i.eastmoney.com/4578064942264750",
+      "avatar_url": "https://avator.eastmoney.com/qface/4578064942264750/360",
+      "summary": "东方财富财富号，公开长文，含研究解读与市场评论。",
+      "source_id": "8ee68b90-0340-43d9-92d7-c246c02060bb",
+      "fetch_status": "ok",
+      "subscribed_at": "2026-12-02"
+    },
+    {
+      "id": "eastmoney-yhf",
+      "name": "银华基金",
+      "platform": "eastmoney",
+      "home_url": "https://i.eastmoney.com/5182094458464904",
+      "avatar_url": "https://avator.eastmoney.com/qface/5182094458464904/360",
+      "summary": "基金公司财富号，公开投顾观点与市场说明。",
+      "source_id": "2fea24d0-ff37-4a32-b68e-2ec9ed48ec02",
+      "fetch_status": "ok",
+      "subscribed_at": "2026-12-02"
+    },
+    {
+      "id": "eastmoney-byjj",
+      "name": "宝盈基金",
+      "platform": "eastmoney",
+      "home_url": "https://i.eastmoney.com/9024625264602024",
+      "avatar_url": "https://avator.eastmoney.com/qface/9024625264602024/360",
+      "summary": "基金公司财富号，公开市场与行业评论。",
+      "source_id": "016b1792-2783-47cc-9a23-1aeb5d6ea88d",
+      "fetch_status": "ok",
+      "subscribed_at": "2026-12-02"
+    },
+    {
+      "id": "eastmoney-wallstreetcn",
+      "name": "华尔街见闻",
+      "platform": "eastmoney",
+      "home_url": "https://i.eastmoney.com/6011316254531222",
+      "avatar_url": "https://avator.eastmoney.com/qface/6011316254531222/360",
+      "summary": "财经媒体财富号，公开市场与公司消息。",
+      "source_id": "ada31c3c-289d-4b61-96c4-f0251687f823",
+      "fetch_status": "ok",
+      "subscribed_at": "2026-12-02"
+    },
+    {
+      "id": "xueqiu-fangsanwen",
+      "name": "不明真相的群众",
+      "platform": "xueqiu",
+      "home_url": "https://xueqiu.com/u/1955602780",
+      "avatar_url": "https://xavatar.imedao.com/community/201011/1293612628607-20121221.png",
+      "summary": "雪球账号，公开讨论公司商业模式与市场波动。",
+      "source_id": "7e0b1fee-2c65-4fce-82e2-e48ddcb281d7",
+      "fetch_status": "empty",
+      "subscribed_at": "2026-12-02"
+    },
+    {
+      "id": "xueqiu-danbin",
+      "name": "但斌",
+      "platform": "xueqiu",
+      "home_url": "https://xueqiu.com/u/1102105103",
+      "avatar_url": "https://xavatar.imedao.com/community/202511/1765106198241-1765106198564.jpg",
+      "summary": "雪球账号，公开讨论投资与公司，主页展示其私募产品。",
+      "source_id": "3b8018c3-d201-41ed-9f50-c5d366ac8f77",
+      "fetch_status": "empty",
+      "subscribed_at": "2026-12-02"
+    },
+    {
+      "id": "xueqiu-luosiding",
+      "name": "银行螺丝钉",
+      "platform": "xueqiu",
+      "home_url": "https://xueqiu.com/u/3079173340",
+      "avatar_url": "https://xavatar.imedao.com/community/20177/1503236318187-1503236361032.png",
+      "summary": "雪球账号，简介写明专注基金投资与指数基金书籍。",
+      "source_id": "91120072-4d2a-4e5f-b92a-894c3cc837d4",
+      "fetch_status": "empty",
+      "subscribed_at": "2026-12-02"
+    },
+    {
+      "id": "xueqiu-shilaomao",
+      "name": "释老毛",
+      "platform": "xueqiu",
+      "home_url": "https://xueqiu.com/u/6146070786",
+      "avatar_url": "https://xavatar.imedao.com/community/20143/1398844938103-1398844972025.png",
+      "summary": "雪球账号，公开讨论行业与市场。",
+      "source_id": "80122f43-a734-478f-8101-dcf128de6517",
+      "fetch_status": "empty",
+      "subscribed_at": "2026-12-02"
+    },
+    {
+      "id": "wechat-lixunlei",
+      "name": "李迅雷金融与投资",
+      "platform": "wechat_mp",
+      "home_url": "https://mp.weixin.qq.com",
+      "avatar_url": null,
+      "summary": "宏观评论账号，虎嗅上持续发布数据与政策解读。",
+      "source_id": "7eaff281-d589-48d4-8be9-0e72e330e08b",
+      "fetch_status": "empty",
+      "subscribed_at": "2026-12-02"
+    },
+    {
+      "id": "wechat-xiangshuai",
+      "name": "香帅的金融江湖",
+      "platform": "wechat_mp",
+      "home_url": "https://mp.weixin.qq.com",
+      "avatar_url": null,
+      "summary": "金融学者香帅的公开评论账号，讨论宏观、产业与资产配置。",
+      "source_id": "492762a3-fd56-40f5-b112-5da2a2898b71",
+      "fetch_status": "empty",
+      "subscribed_at": "2026-12-02"
+    },
+    {
+      "id": "wechat-yuanchuan",
+      "name": "远川投资评论",
+      "platform": "wechat_mp",
+      "home_url": "https://mp.weixin.qq.com",
+      "avatar_url": null,
+      "summary": "投资评论栏目，虎嗅上持续发布宏观、行业与市场文章。",
+      "source_id": "a820a1e0-1bb0-4923-84a0-20325cc47bfa",
+      "fetch_status": "empty",
+      "subscribed_at": "2026-12-02"
+    },
+    {
+      "id": "wechat-banfo",
+      "name": "半佛仙人",
+      "platform": "wechat_mp",
+      "home_url": "https://mp.weixin.qq.com",
+      "avatar_url": null,
+      "summary": "商业与理财评论账号，公开内容偏解释业务而不是荐股。",
+      "source_id": "db9f2e43-961e-49f7-a0bb-f7d51a30a06d",
+      "fetch_status": "empty",
+      "subscribed_at": "2026-12-02"
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 from typing import Any
 
 from app.repositories.mock_repository import MockRepository
+from app.services import series
 
 
 class StockNotFound(Exception):
@@ -12,7 +13,7 @@ class InvalidPeriod(Exception):
 
 
 class StockService:
-    periods = {"5d", "day", "week", "month"}
+    periods = {"5d", "day", "week", "month", *series.PERIODS}
 
     def __init__(self, repository: MockRepository) -> None:
         self.repository = repository
@@ -42,13 +43,17 @@ class StockService:
         change = round(stock["price"] - previous, 2)
         keys = ("code", "name", "exchange", "currency", "as_of", "price", "previous_close", "open", "high", "low", "volume", "turnover_amount")
         result = {key: stock.get(key) for key in keys}
-        result.update(change=change, change_percent=round(change / previous * 100, 2), market_cap=None, turnover_rate=None, pe_ttm=None)
+        result.update(change=change, change_percent=round(change / previous * 100, 2), market_cap=None, turnover_rate=None, pe_ttm=None, **series.extras(stock))
         return result
 
     def history(self, code: str, period: str) -> dict[str, Any]:
         if period not in self.periods:
             raise InvalidPeriod(period)
         stock = self._stock(code)
+        if period in series.PERIODS:
+            detail = series.history(stock, period)
+            return {"code": code, "period": period, "timezone": "Asia/Shanghai", "currency": stock["currency"],
+                    "adjustment": "none", **detail}
         rows = stock["history"][-5:] if period == "5d" else stock["history"]
         if period in {"week", "month"}:
             size = 5 if period == "week" else 20
@@ -59,6 +64,9 @@ class StockService:
     @staticmethod
     def _aggregate(rows: list[list[Any]]) -> list[Any]:
         return [rows[-1][0], rows[0][1], max(row[2] for row in rows), min(row[3] for row in rows), rows[-1][4], sum(row[5] for row in rows)]
+
+    def sparklines(self, codes: list[str]) -> list[dict[str, Any]]:
+        return [series.sparkline(self._stock(code)) for code in codes]
 
     def profile(self, code: str) -> dict[str, Any]:
         stock = self._stock(code)

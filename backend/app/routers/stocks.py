@@ -20,6 +20,14 @@ def search(request: Request, q: str = Query(min_length=1, max_length=30)):
     return ok(request.app.state.service.search(q))
 
 
+@router.get("/sparklines")
+def sparklines(request: Request, codes: str = Query(max_length=120)):
+    items = [code for code in codes.split(",") if code][:12]
+    for code in items:
+        valid_code(code)
+    return ok(request.app.state.service.sparklines(items))
+
+
 @router.get("/{code}/quote")
 def quote(request: Request, code: str):
     valid_code(code)

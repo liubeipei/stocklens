@@ -10,3 +10,10 @@ dist/
 __pycache__/
 .pytest_cache/
 *.pyc
+/data/*.sqlite3
+/deploy/data/
+.demo/
+deploy/stocklens.env
+output/
+*.tgz
+*.zip
