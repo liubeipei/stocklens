@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Bell, CandlestickChart, ChartNoAxesCombined, Menu, Plus, Search, Settings2, Sparkles, Users, X } from 'lucide-react';
 import BloggerBoard, { BloggerSidebar } from './BloggerBoard';
 import MarketAnalysis from './MarketAnalysis';
@@ -27,6 +27,7 @@ const DEFAULT_WATCHLIST = ['300059', '300750', '600519', '000001', '002594'];
 const WATCHLIST_KEY = 'stocklens.watchlist.v1';
 const API = (process.env.NEXT_PUBLIC_API_BASE_URL ?? '').replace(/\/$/, '');
 const EXCHANGES: Record<string, string> = { SSE: '上交所', SZSE: '深交所', BSE: '北交所' };
+const INTRO_PREVIEW_LENGTH = 96;
 
 function parseRoute(): Route {
   const hash = window.location.hash;
@@ -60,6 +61,34 @@ async function request<T>(path: string, signal?: AbortSignal, timeoutMs = 8000):
 
 const formatPrice = (value?: number | null) => value == null ? '—' : value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const signed = (value: number, digits = 2) => `${value > 0 ? '+' : ''}${value.toFixed(digits)}`;
+
+function CompanyIntro({ profile, loading }: { profile: Profile | null; loading: boolean }) {
+  const [expanded, setExpanded] = useState(false);
+  const descriptionId = useId();
+  const description = profile?.description || profile?.full_name || (loading ? '读取中…' : '暂无公司简介');
+  const characters = Array.from(description);
+  const canExpand = characters.length > INTRO_PREVIEW_LENGTH;
+  const metadata = [
+    { label: '所属行业', value: profile?.industry },
+    { label: '交易所', value: profile?.exchange && (EXCHANGES[profile.exchange] ?? profile.exchange) },
+    { label: '成立时间', value: profile?.founded_at },
+    { label: '上市日期', value: profile?.listed_at },
+    { label: '办公地址', value: profile?.office_address, wide: true },
+    { label: '总部', value: profile?.headquarters, wide: true },
+  ].filter(({ value }) => value);
+
+  return <section>
+    <div className="section-title"><h2>公司简介</h2>{profile && <span className="demo-chip">
+      {profile.source === 'akshare' ? '巨潮资讯 · AKShare' : profile.source === 'directory' ? '证券目录' : '演示'}
+    </span>}</div>
+    <p id={descriptionId} className="company-description">{canExpand && !expanded ? `${characters.slice(0, INTRO_PREVIEW_LENGTH).join('').trimEnd()}…` : description}</p>
+    {canExpand && <button type="button" className="company-description-toggle" aria-expanded={expanded} aria-controls={descriptionId}
+      onClick={() => setExpanded((value) => !value)}>{expanded ? '收起简介' : '展开简介'}</button>}
+    {metadata.length > 0 && <dl className="company-meta">
+      {metadata.map(({ label, value, wide }) => <div className={wide ? 'company-meta-wide' : undefined} key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+    </dl>}
+  </section>;
+}
 
 export default function StockWorkspace() {
   const [route, setRoute] = useState<Route>({ name: 'technical', code: DEFAULT_WATCHLIST[0] });
@@ -244,20 +273,7 @@ export default function StockWorkspace() {
           <footer>场外信息来自公开信源。个股资料中的演示内容已标注。</footer>
         </div>
         <aside className="right-rail" aria-label="个股资料与订阅号">
-          <section>
-            <div className="section-title"><h2>公司简介</h2>{context?.profile && <span className="demo-chip">
-              {context.profile.source === 'akshare' ? '巨潮资讯 · AKShare' : context.profile.source === 'directory' ? '证券目录' : '演示'}
-            </span>}</div>
-            <p>{context?.profile?.description ?? context?.profile?.full_name ?? (context ? '暂无公司简介' : '读取中…')}</p>
-            {context?.profile && <dl className="company-meta">
-              <div><dt>所属行业</dt><dd>{context.profile.industry ?? '—'}</dd></div>
-              <div><dt>交易所</dt><dd>{EXCHANGES[context.profile.exchange] ?? context.profile.exchange}</dd></div>
-              <div><dt>成立时间</dt><dd>{context.profile.founded_at ?? '—'}</dd></div>
-              {context.profile.listed_at && <div><dt>上市日期</dt><dd>{context.profile.listed_at}</dd></div>}
-              {context.profile.office_address && <div><dt>办公地址</dt><dd>{context.profile.office_address}</dd></div>}
-              {context.profile.headquarters && <div><dt>总部</dt><dd>{context.profile.headquarters}</dd></div>}
-            </dl>}
-          </section>
+          <CompanyIntro key={route.code} profile={context?.profile ?? null} loading={!context}/>
           <BloggerSidebar api={API}/>
           <section>
             <div className="section-title"><h2>关键事件</h2><span className="demo-chip">演示</span></div>

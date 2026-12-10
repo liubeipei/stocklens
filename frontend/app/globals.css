@@ -206,6 +206,10 @@ button.stock-card{cursor:pointer}button.stock-card:hover{border-color:#5b9bea;bo
 .analysis-view .right-rail{display:flex;align-self:start;background:#fff;padding:20px 18px 18px 0;border:0}
 .analysis-view .right-rail section{min-width:0;padding:15px}
 .analysis-view .right-rail .empty-mini{padding:0}
+.company-description,.company-meta dd{overflow-wrap:anywhere}
+.company-meta .company-meta-wide{grid-column:1/-1}
+.company-description-toggle{margin-top:6px;padding:3px 0;border:0;background:none;color:var(--accent);font-size:13px;text-align:left}
+.company-description-toggle:hover{text-decoration:underline}
 .analysis-view .section-title a{color:var(--accent);font-size:12px}
 .stock-bloggers{list-style:none;margin:10px 0 0;padding:0}
 .stock-bloggers a,.analysis-view .related-list a{display:flex;align-items:center;gap:9px;padding:8px 4px;border-radius:6px}

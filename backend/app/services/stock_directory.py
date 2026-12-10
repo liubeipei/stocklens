@@ -6,11 +6,13 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 from tempfile import NamedTemporaryFile
 from threading import Lock, Thread
 from time import time
 from unicodedata import normalize
 
+from .announcements import clean_text
 from .market_quotes import MARKETS, _market
 from .offsite import download
 
@@ -19,8 +21,11 @@ DIRECTORY_URL = "https://static.cninfo.com.cn/new/data/szse_stock.json"
 EXCHANGE = {"sh": "SSE", "sz": "SZSE", "bj": "BSE"}
 REFRESH_INTERVAL = 86400
 _lock = Lock()
+_company_lock = Lock()
 _catalog = None
 _next_refresh = 0.0
+_PROFILE_ADMIN = re.compile(r"验资(?:复核|报告)?|出资方式|注册号|统一社会信用代码|企业法人营业执照|折股|折为股份|发起人协议|创立大会")
+_PROFILE_BUSINESS = re.compile(r"主营业务|主要业务|主要产品|主要从事|业务涵盖|业务包括|专注于|致力于")
 
 
 def _cache_path():
@@ -159,14 +164,35 @@ def stock_name(code, fallback=""):
     return catalog().get(code, {}).get("name") or fallback
 
 
+def _company_description(record):
+    def sentences(field):
+        value = clean_text(_text(record.get(field)) or "")
+        value = re.sub(r"^\s*(?:主营业务|机构简介)\s*[：:]\s*", "", value)
+        unique = {}
+        for part in re.split(r"(?<=[。！？；])|\n+", value):
+            part = part.strip()
+            key = re.sub(r"\s+", "", part).rstrip("。！？；.!?;")
+            if any(char.isalnum() for char in key) and not _PROFILE_ADMIN.search(part):
+                unique.setdefault(key, part)
+        return list(unique.values())
+
+    parts = sentences("主营业务")
+    if not parts:
+        parts = sentences("机构简介")
+        parts = [part for part in parts if _PROFILE_BUSINESS.search(part)] or parts
+    return "".join(part if part.endswith(tuple("。！？；.!?;")) else part + "。" for part in parts) or None
+
+
 @lru_cache(maxsize=512)
 def _company(code, _hour):
     try:
-        records = _akshare().stock_profile_cninfo(symbol=code).to_dict("records")
+        # AKShare uses MiniRacer here, which can crash on concurrent first use on macOS.
+        with _company_lock:
+            records = _akshare().stock_profile_cninfo(symbol=code).to_dict("records")
         record = next((item for item in records if str(item.get("A股代码", "")).zfill(6) == code), None)
         if record:
             return {"name": _text(record.get("A股简称")), "full_name": _text(record.get("公司名称")),
-                    "industry": _text(record.get("所属行业")), "description": _text(record.get("机构简介")),
+                    "industry": _text(record.get("所属行业")), "description": _company_description(record),
                     "founded_at": _text(record.get("成立日期")), "listed_at": _text(record.get("上市日期")),
                     "office_address": _text(record.get("办公地址")), "source": "akshare"}
     except Exception as exc:

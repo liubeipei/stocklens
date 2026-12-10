@@ -46,6 +46,16 @@ def test_profile_for_stock_outside_demo_list(monkeypatch):
     assert (data["name"], data["exchange"], data["industry"], data["source"]) == ("中国平安", "SSE", "保险业", "akshare")
 
 
+def test_company_description_keeps_business_and_filters_registry_noise():
+    business = "公司主要从事动力电池的研发和生产。"
+    admin = "会计师事务所出具《验资报告》，公司取得营业执照。"
+    assert stock_directory._company_description({
+        "主营业务": f"<p>主营业务：{business}{business}</p>", "机构简介": admin,
+    }) == business
+    assert stock_directory._company_description({"机构简介": admin + business}) == business
+    assert stock_directory._company_description({"主营业务": "--", "机构简介": admin}) is None
+
+
 def test_cors_allowed():
     response = client.options("/api/health", headers={"Origin": "http://localhost:3000", "Access-Control-Request-Method": "GET"})
     assert response.headers["access-control-allow-origin"] == "http://localhost:3000"

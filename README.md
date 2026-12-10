@@ -61,7 +61,7 @@ pnpm dev
 ### A 股检索与公司资料
 
 - `GET /api/stocks/search?q=中国平安` 搜索沪深京 A 股代码或简称，每次至多返回 8 条。目录通过 [AKShare](https://github.com/akfamily/akshare) 同步交易所资料，并用巨潮资讯的证券目录补足，部分收录证券可能已退市。
-- `GET /api/stocks/601318/profile` 查询公司简介、所属行业、成立日期、上市日期和办公地址。实际字段以巨潮资讯返回为准。
+- `GET /api/stocks/601318/profile` 查询公司简介、所属行业、成立日期、上市日期和办公地址。简介优先展示巨潮资讯的主营业务，清除验资、登记和重复句等内容。较长的简介在页面中可展开。
 - 目录同步结果缓存在 `data/stock_directory.json`，可用 `STOCKLENS_STOCK_DIRECTORY` 指定缓存路径。首次启动可后台同步，也可预先执行 `PYTHONPATH=backend backend/.venv/bin/python -m app.services.stock_directory`。
 
 ## API
