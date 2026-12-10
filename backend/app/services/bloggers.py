@@ -63,15 +63,16 @@ def load_roster():
             "summary": str(row.get("summary") or "")[:120],
             "source_id": source_id,
             "fetch_status": str(row.get("fetch_status") or "empty"),
+            "window_days": window_days(row.get("window_days")),
         })
     return people
 
 
-def window_days():
+def window_days(override=None):
     """How many recent days of a blogger's posts to show. STOCKLENS_BLOGGER_DAYS, default 3, clamped to 1–30."""
     try:
-        days = int(os.getenv("STOCKLENS_BLOGGER_DAYS", str(DEFAULT_DAYS)))
-    except ValueError:
+        days = int(override if override is not None else os.getenv("STOCKLENS_BLOGGER_DAYS", str(DEFAULT_DAYS)))
+    except (TypeError, ValueError):
         days = DEFAULT_DAYS
     return min(max(days, 1), 30)
 
@@ -121,7 +122,7 @@ def get_blogger(blogger_id, refresh=False):
         scan = db.execute("SELECT checked, ids FROM offsite_scans WHERE key=?", (key,)).fetchone()
         state, stats = "cached", None
         if not person["source_id"]:
-            days = window_days()
+            days = person["window_days"]
             return {"blogger": public_blogger(person), "items": [], "status": "empty", "stats": None,
                     "window_days": days, "hint": _hint(person, [], days), "checked_at": None}
         if scan is None or time() - scan[0] >= (offsite.REFRESH_MIN_AGE if refresh else TTL):
@@ -145,7 +146,7 @@ def get_blogger(blogger_id, refresh=False):
             row = db.execute("SELECT payload FROM offsite_items WHERE id=?", (item_id,)).fetchone()
             if row is not None:
                 items.append(json.loads(row[0]))
-        days = window_days()
+        days = person["window_days"]
         items = [item for item in items if _recent(item.get("published_at"), days)]
         items.sort(key=lambda item: item.get("published_at") or "", reverse=True)
         if not items and state == "cached":

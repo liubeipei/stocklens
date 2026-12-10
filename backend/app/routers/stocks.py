@@ -1,6 +1,10 @@
 import re
 
 from fastapi import APIRouter, Query, Request
+from fastapi.responses import JSONResponse
+
+from ..services.market_quotes import QuoteNotFound, QuoteUnavailable, get_market_quote
+from ..services.stock_directory import company_profile, search_stocks
 
 router = APIRouter(prefix="/api/stocks", tags=["stocks"])
 
@@ -17,7 +21,7 @@ def valid_code(code: str) -> None:
 
 @router.get("/search")
 def search(request: Request, q: str = Query(min_length=1, max_length=30)):
-    return ok(request.app.state.service.search(q))
+    return {"success": True, "source": "directory", "data": search_stocks(q, request.app.state.repository.all())}
 
 
 @router.get("/sparklines")
@@ -40,10 +44,25 @@ def history(request: Request, code: str, period: str = "5d"):
     return ok(request.app.state.service.history(code, period))
 
 
+@router.get("/{code}/market")
+def market(code: str, period: str = "day", refresh: bool = False, adjust: str = "raw"):
+    try:
+        return {"success": True, "source": "tencent", "data": get_market_quote(code, period, refresh=refresh, adjust=adjust)}
+    except ValueError as exc:
+        return JSONResponse({"success": False, "error": {"code": "INVALID_REQUEST", "message": str(exc)}}, 400)
+    except QuoteNotFound as exc:
+        return JSONResponse({"success": False, "error": {"code": "STOCK_NOT_FOUND", "message": str(exc)}}, 404)
+    except QuoteUnavailable as exc:
+        return JSONResponse({"success": False, "error": {"code": "QUOTE_UNAVAILABLE", "message": str(exc)}}, 503)
+
+
 @router.get("/{code}/profile")
 def profile(request: Request, code: str):
     valid_code(code)
-    return ok(request.app.state.service.profile(code))
+    data = company_profile(code, request.app.state.repository.get(code))
+    if data is None:
+        return JSONResponse({"success": False, "error": {"code": "STOCK_NOT_FOUND", "message": "暂无该股票资料"}}, 404)
+    return {"success": True, "source": data["source"], "data": data}
 
 
 @router.get("/{code}/news")

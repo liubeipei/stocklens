@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import json
 
 from app.services import bloggers, juflow, offsite
 
@@ -37,3 +38,10 @@ def test_blogger_timeline_uses_roster_name(monkeypatch, tmp_path):
     assert data["items"][0]["kind"] == "blogger"
     assert data["items"][0]["relevance"] == "profile"
     assert data["stats"]["inserted"] == 2
+
+    saved = json.loads(roster.read_text(encoding="utf-8"))
+    saved["bloggers"][0]["window_days"] = 30
+    roster.write_text(json.dumps(saved, ensure_ascii=False), encoding="utf-8")
+    extended = bloggers.get_blogger("xueqiu-danbin")
+    assert extended["window_days"] == 30
+    assert [item["title"] for item in extended["items"]] == ["公司笔记", "旧帖"]

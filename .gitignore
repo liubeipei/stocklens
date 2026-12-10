@@ -17,3 +17,5 @@ deploy/stocklens.env
 output/
 *.tgz
 *.zip
+
+/data/stock_directory.json

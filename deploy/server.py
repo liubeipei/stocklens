@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""StockLens single-port deployment server (Python standard library only)."""
+"""StockLens single-port deployment server."""
 
 from __future__ import annotations
 
@@ -21,6 +21,8 @@ from app.services.announcements import AnnouncementUnavailable, get_announcement
 from app.services.envfile import load_env_file
 from app.services.bloggers import get_blogger, list_bloggers
 from app.services.hotfeed import get_hot, refresh_market
+from app.services.market_quotes import QuoteNotFound, QuoteUnavailable, get_market_quote
+from app.services.stock_directory import catalog, company_profile, search_stocks, stock_name
 from app.services import series
 from app.services.offsite import OffsiteUnavailable, get_item, get_offsite, start_auto_refresh
 from app.services.juflow import JuFlowNotConfigured
@@ -156,7 +158,7 @@ class Handler(SimpleHTTPRequestHandler):
             code = query.get("code", [""])[0]
             try:
                 data = get_offsite(query.get("kind", [""])[0], code, query.get("q", [""])[0],
-                                   STOCKS.get(code, {}).get("name", ""), refresh=self.command == "POST",
+                                   stock_name(code, STOCKS.get(code, {}).get("name", "")), refresh=self.command == "POST",
                                    sort=query.get("sort", ["time"])[0])
             except ValueError as exc:
                 self.fail(400, "INVALID_REQUEST", str(exc))
@@ -200,9 +202,23 @@ class Handler(SimpleHTTPRequestHandler):
                 self.ok([series.sparkline(STOCKS[code]) for code in codes])
             return
         if path == "/api/stocks/search":
-            needle = query.get("q", [""])[0].strip().lower()
-            matches = [stock for stock in STOCKS.values() if needle and (needle in stock["code"] or needle in stock["name"].lower())]
-            self.ok([summary(stock) for stock in matches[:8]])
+            needle = query.get("q", [""])[0][:30]
+            self.ok(search_stocks(needle, STOCKS.values()), source="directory")
+            return
+
+        market = re.fullmatch(r"/api/stocks/([^/]+)/market", path)
+        if market:
+            try:
+                refresh = query.get("refresh", [""])[0] in {"1", "true"}
+                data = get_market_quote(market[1], query.get("period", ["day"])[0], refresh=refresh,
+                                        adjust=query.get("adjust", ["raw"])[0])
+                self.ok(data, source="tencent")
+            except ValueError as exc:
+                self.fail(400, "INVALID_REQUEST", str(exc))
+            except QuoteNotFound as exc:
+                self.fail(404, "STOCK_NOT_FOUND", str(exc))
+            except QuoteUnavailable as exc:
+                self.fail(503, "QUOTE_UNAVAILABLE", str(exc))
             return
 
         match = re.fullmatch(r"/api/stocks/([^/]+)/(quote|history|profile|news|events|related)", path)
@@ -214,14 +230,19 @@ class Handler(SimpleHTTPRequestHandler):
             self.fail(400, "INVALID_CODE", "请输入六位股票代码")
             return
         stock = STOCKS.get(code)
+        if endpoint == "profile":
+            data = company_profile(code, stock)
+            if data is None:
+                self.fail(404, "STOCK_NOT_FOUND", "暂无该股票资料")
+            else:
+                self.ok(data, source=data["source"])
+            return
         if stock is None:
             self.fail(404, "STOCK_NOT_FOUND", "未找到该股票")
             return
 
         if endpoint == "quote":
             self.ok(quote(stock))
-        elif endpoint == "profile":
-            self.ok({key: stock.get(key) for key in ("code", "name", "industry", "description", "founded_at", "headquarters")})
         elif endpoint == "events":
             self.ok(stock["events"])
         elif endpoint == "related":
@@ -275,6 +296,7 @@ if __name__ == "__main__":
         raise SystemExit("Missing deploy/site/index.html")
     os.environ.setdefault("STOCKLENS_ANNOUNCEMENTS_DB", str(ROOT / "data" / "announcements.sqlite3"))
     os.environ.setdefault("STOCKLENS_OFFSITE_DB", str(ROOT / "data" / "offsite.sqlite3"))
+    catalog()
     watchlist = {code: stock["name"] for code, stock in STOCKS.items()}
     start_auto_refresh(watchlist, int(os.getenv("STOCKLENS_AUTO_REFRESH_MINUTES", "5")),
                        log=lambda message: print(message, flush=True),

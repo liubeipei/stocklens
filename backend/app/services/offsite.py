@@ -36,6 +36,20 @@ _DATE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?")
 _TOPICS = ("资本市场", "金融", "证券", "货币", "财政", "税收", "投资", "产业", "科技", "消费", "绿色", "新能源")
 _PROMO = re.compile(r"加微信|加群领取|免费荐股|扫码加群|带单开户")
 _NOTICE = re.compile(r"上市公司(?:重大事项)?公告.*(?:快递|汇总)|(?:关于|董事会决议|股东会决议).{0,80}的公告|公告编号[：:]")
+_SOCIAL_ALIASES = {
+    "600519": ("茅台", "贵茅"),
+    "300750": ("宁德时代", "宁王"),
+    "300059": ("东方财富", "东财"),
+    "002594": ("比亚迪",),
+    "000001": ("平安银行",),
+}
+_SOCIAL_STOCK_TAG = re.compile(r"\$[^$\n]*\((?:SH|SZ|BJ)(\d{6})\)\$", re.I)
+_SOCIAL_STOCK_TOPIC = re.compile(
+    r"分红|回购|财报|业绩|营收|利润|净流[入出]|估值|股价|股息|股东|市盈率|市值|成交[量额]|"
+    r"持仓|仓位|加仓|减仓|开盘|收盘|涨停|跌停|看[涨跌好空]|双[顶底]|长期价值|"
+    r"产量|销量|定价|渠道|门店|APP", re.I,
+)
+_SOCIAL_PROMO = re.compile(r"想致富.{0,12}开户|开户就[赴找选]|开户链接")
 _NOISE_INLINE = re.compile(r"[（(]\s*(?:文章|本文)?来源[：:][^）)\n]{0,40}[）)]|(?:免责声明|风险提示)[：:][^\n]*$|点击查看原文[^\n]*$|[（(]责任编辑[：:][^）)\n]{0,20}[）)]")
 _NOISE_LINE = re.compile(r"^(?:（?(?:文章来源|免责声明)[：:]|点击查看原文|打开(?:APP|应用)阅读全文)", re.I)
 _METRIC = re.compile(r"(净流入|净流出|净买入|同比|环比|利率|增长|下降|上涨|下跌|涨幅|跌幅|规模|投资额|金额|额度|收益率|价格)[^。；！？\n]{0,18}?([+−-]?\d+(?:\.\d+)?)[ ]*(个百分点|亿元|万元|万亿元|基点|万股|元|[%％])")
@@ -199,23 +213,60 @@ class PostLinks(HTMLParser):
             self.urls[fields["data-postid"]] = url
 
 
-def search_social(code):
+def _mentions_stock(text, code, company):
+    names = (company, *_SOCIAL_ALIASES.get(code, ()))
+    return any(name and name in text for name in names) or bool(re.search(rf"(?<!\d){code}(?!\d)", text))
+
+
+def _social_relevant(code, company, title, body, coverage):
+    # A reply must identify the stock on its own. The quoted parent title is context.
+    text = body if coverage == "reply" else title + "\n" + body
+    if _SOCIAL_PROMO.search(text):
+        return False
+    prose = _SOCIAL_STOCK_TAG.sub("", text)
+    if not _SOCIAL_STOCK_TOPIC.search(prose):
+        return False
+    if _mentions_stock(prose, code, company):
+        return True
+    # A single-stock tag supplies context only when the post has a financial topic.
+    return coverage == "post" and set(_SOCIAL_STOCK_TAG.findall(text)) == {code}
+
+
+def search_social(code, company=""):
     base = f"{SOCIAL}/topic,{code}.html"
     html = download(base)
     rows = embedded_json(html, "article_list")["re"]
     if not isinstance(rows, list):
         raise ValueError("Missing community list")
-    selected = []
-    for item in rows:
+    # The topic page mixes this stock's posts with recommendations from other boards.
+    board_rows = [item for item in rows if str(item.get("stockbar_code", "")) == code]
+    candidates = {}
+    for item in board_rows:
         post_id = str(item.get("post_id", ""))
-        if item.get("post_type") == 0 and re.fullmatch(r"[0-9]{5,18}", post_id) and post_id not in selected:
-            selected.append(post_id)
-        if len(selected) == 6:
-            break
+        if item.get("post_type") == 0 and re.fullmatch(r"\d{5,18}", post_id):
+            candidates.setdefault(post_id, item)
+    title_hits = {post_id for post_id, item in candidates.items()
+                  if _mentions_stock(clean_text(item.get("post_title") or ""), code, company)}
+    selected = sorted(candidates, key=title_hits.__contains__, reverse=True)[:8]
     links = PostLinks(base)
     links.feed(html)
+
+    def read_post(post_id):
+        try:
+            post = social_entry(code, post_id)
+            if not clean_text(post[1]):
+                raise ValueError("Public post body is empty")
+            return post
+        except _SOURCE_ERRORS:
+            url = f"{SOCIAL}/news,{code},{post_id}.html"
+            if post_id not in title_hits or links.urls.get(post_id) != url:
+                raise
+            item = candidates[post_id]
+            title = item["post_title"]
+            return title, title, "东方财富股吧", item.get("post_publish_time"), url, "excerpt"
+
     replies = []
-    for item in rows:
+    for item in board_rows:
         title = clean_text(item.get("post_title") or "")
         if not title or _NOTICE.search(title):
             continue
@@ -226,7 +277,7 @@ def search_social(code):
         for reply in item.get("reply_list") or []:
             reply_id = str(reply.get("reply_id", ""))
             body = reply.get("reply_text") or ""
-            if re.fullmatch(r"\d{5,18}", reply_id) and body.strip():
+            if re.fullmatch(r"\d{5,18}", reply_id) and _mentions_stock(clean_text(body), code, company):
                 replies.append((f"评论 · {title}", body, "东方财富股吧", reply.get("reply_time"),
                                 parent + "#reply-" + reply_id, "reply"))
             if len(replies) == 6:
@@ -234,7 +285,7 @@ def search_social(code):
         if len(replies) == 6:
             break
     try:
-        posts = _collect(selected, lambda post_id: social_entry(code, post_id))
+        posts = _collect(selected, read_post)
     except ValueError:
         if not replies:
             raise
@@ -361,6 +412,8 @@ def _records(rows, kind, code, company):
         body = "\n\n".join(filter(None, (_NOISE_INLINE.sub("", part).strip() for part in body.split("\n\n"))))
         if not title or not body or _PROMO.search(body) or _NOTICE.search(title) or url in urls:
             continue
+        if kind == "social" and not _social_relevant(code, company, title, body, coverage):
+            continue
         fingerprint = _fingerprint(body)
         if fingerprint in fingerprints:
             continue
@@ -427,10 +480,14 @@ def _save_records(db, scope, records):
             payload = json.dumps(item, ensure_ascii=False)
             added = db.execute("INSERT OR IGNORE INTO offsite_items VALUES (?, ?)", (item_id, payload)).rowcount
             inserted += added
+            if not added and item["kind"] == "social" and item["coverage"] == "post":
+                db.execute("UPDATE offsite_items SET payload=? WHERE id=? AND json_extract(payload, '$.coverage')='excerpt'",
+                           (payload, item_id))
             if not added and item.get("published_at"):
                 # Self-heal rows stored earlier without a timestamp; never touches rows that already have one.
-                db.execute("UPDATE offsite_items SET payload=? WHERE id=? AND json_extract(payload, '$.published_at') IS NULL",
-                           (payload, item_id))
+                db.execute("UPDATE offsite_items SET payload=json_set(payload, '$.published_at', ?) "
+                           "WHERE id=? AND json_extract(payload, '$.published_at') IS NULL",
+                           (item["published_at"], item_id))
     return list(dict.fromkeys(ids)), inserted
 
 
@@ -453,7 +510,7 @@ def _get_single(kind, code, keyword="", company="", refresh=False):
                 elif kind == "policy":
                     rows = search_policy(query)
                 elif kind == "social":
-                    rows = search_social(code)
+                    rows = search_social(code, company)
                 else:
                     rows = juflow.fetch_articles(settings)
                     terms = (code, company) if not keyword else (keyword,)
@@ -476,6 +533,8 @@ def _get_single(kind, code, keyword="", company="", refresh=False):
             if row is None:
                 continue
             item = json.loads(row[0])
+            if kind == "social" and not _social_relevant(code, company, item["title"], item["clean_text"], item["coverage"]):
+                continue
             combined = (item["title"] + " " + item["clean_text"]).casefold()
             if keyword and keyword.casefold() not in combined:
                 continue

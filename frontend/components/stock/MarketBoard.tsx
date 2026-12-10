@@ -65,7 +65,7 @@ export default function MarketBoard({ api, known, onOpenStock }: {
   return <section className="announcement-feed offsite market-board" aria-labelledby="market-heading">
     <header className="announcement-heading">
       <div><h2 id="market-heading">资讯舆情 · 全市场热点</h2>
-        <p>不限于自选股：财联社、同花顺、金十、第一财经（经 JuFlow 订阅）与东方财富 7×24 快讯</p></div>
+        <p>全市场快讯来自东方财富 7×24 及 JuFlow 订阅。搜索股票名称或代码可补充个股财经新闻。</p></div>
       {feed && <span className={feed.juflow_configured ? 'market-chip on' : 'market-chip'}>
         {feed.juflow_configured ? 'JuFlow 已接入' : 'JuFlow 未配置'}</span>}
     </header>
@@ -75,11 +75,11 @@ export default function MarketBoard({ api, known, onOpenStock }: {
     </div>
     <form className="announcement-search" onSubmit={(event) => {
       event.preventDefault();
-      setResult(null); setShown(40);
+      setResult(null); setShown(40); setSource('');
       setQuery((previous) => ({ keyword: value.trim(), revision: previous.revision + 1, refresh: true }));
     }}>
       <label><span className="sr-only">搜索热点资讯</span><input value={value} maxLength={60}
-        onChange={(event) => setValue(event.target.value)} placeholder="输入关键词或股票代码筛选，如：降准、宁德时代、600519"/></label>
+        onChange={(event) => setValue(event.target.value)} placeholder="搜索股票名称、代码或热点关键词，如：贵州茅台、600519、降准"/></label>
       <button type="submit">立即抓取</button>
     </form>
     {!result && <p className="announcement-status" role="status">正在读取全市场热点…</p>}
@@ -91,7 +91,7 @@ export default function MarketBoard({ api, known, onOpenStock }: {
       {feed.stats && <p className="offsite-label">本次处理 {feed.stats.fetched} 条 · 新增 {feed.stats.inserted} 条 · 去重或过滤 {feed.stats.skipped} 条</p>}
       {feed.auto_refresh && feed.auto_refresh.interval_minutes > 0 && <p className="offsite-label">自动抓取：每 {feed.auto_refresh.interval_minutes} 分钟 · 上次自动更新 {feed.auto_refresh.last_run ? clock(feed.auto_refresh.last_run) : '等待首次运行'}</p>}
       {feed.failed_sources.length > 0 && <p className="announcement-status" role="alert">部分信源暂不可用：{feed.failed_sources.join('、')}</p>}
-      {!feed.juflow_configured && <p className="announcement-help">尚未配置 JuFlow，当前只显示东方财富 7×24。配置方法见 README「JuFlow 订阅」。</p>}
+      {!feed.juflow_configured && <p className="announcement-help">尚未配置 JuFlow，市场快讯来自东方财富 7×24。</p>}
       <div className="offsite-tabs hot-sources" aria-label="按来源筛选">
         <button type="button" aria-pressed={!source} onClick={() => { setSource(''); setShown(40); }}>全部来源</button>
         {feed.sources.map((entry) => <button key={entry.name} type="button" aria-pressed={source === entry.name}

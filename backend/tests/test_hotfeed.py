@@ -49,10 +49,38 @@ def test_hot_sort_keyword_and_code_filter(monkeypatch):
     assert [i["title"] for i in hotfeed.get_hot(sort="time", names=NAMES, refresh=True)["items"]][0] == "普通快讯"
     hot = hotfeed.get_hot(sort="hot", names=NAMES)["items"]
     assert hot[0]["hot_score"] >= hot[-1]["hot_score"]
-    assert [i["title"] for i in hotfeed.get_hot("600519", names=NAMES)["items"]] == ["提到茅台"]
+    stock = hotfeed.get_hot("600519", names=NAMES)
+    assert [i["title"] for i in stock["items"]] == ["提到茅台"]
+    assert stock["status"] == "stale" and stock["failed_sources"] == ["东方财富资讯检索"]
     assert [i["title"] for i in hotfeed.get_hot("热门", names=NAMES)["items"]] == ["热门快讯"]
     with pytest.raises(ValueError):
         hotfeed.get_hot(sort="bogus")
+
+
+def test_stock_search_queries_company_news_without_global_hot_history(monkeypatch):
+    calls = []
+    report = wire("贵州茅台换帅", "贵州茅台旗下进出口公司换帅。", "2026-12-02 10:00:00", 1)
+    unrelated = wire("行业快讯", "大盘成交量上升。", "2026-12-02 11:00:00", 2)
+
+    def search_news(query):
+        calls.append(query)
+        return [report[:6], unrelated[:6]]
+
+    monkeypatch.setattr(offsite, "search_news", search_news)
+    for query in ("贵州茅台", "茅台", "600519"):
+        data = hotfeed.get_hot(query, names=NAMES, sort="hot")
+        assert len(data["items"]) == 1
+        item = data["items"][0]
+        assert item["title"] == report[0]
+        assert item["kind"] == "news"
+        assert item["mentions"] == [{"code": "600519", "name": "贵州茅台"}]
+    assert calls == ["600519"]
+
+    monkeypatch.setattr(hotfeed, "search_724", lambda: [
+        report, wire("另有茅台快讯", "贵州茅台出现新消息。", "2026-12-02 12:00:00", 3),
+    ])
+    assert len(hotfeed.get_hot(names=NAMES, refresh=True)["items"]) == 2
+    assert [i["title"] for i in hotfeed.get_hot("600519", names=NAMES)["items"]] == ["另有茅台快讯", report[0]]
 
 
 def test_hot_merges_juflow_dedups_across_sources_and_survives_partial_failure(monkeypatch):

@@ -4,6 +4,7 @@ os.environ["ALLOWED_ORIGINS"] = "http://localhost:3000"
 
 from fastapi.testclient import TestClient
 from app.main import app
+from app.services import stock_directory
 
 client = TestClient(app)
 
@@ -22,12 +23,27 @@ def test_invalid_and_unknown_codes():
     assert client.get("/api/stocks/999999/quote").status_code == 404
 
 
-def test_history_and_search():
+def test_history_and_search(monkeypatch):
+    monkeypatch.setattr(stock_directory, "catalog", lambda: {
+        "601318": {"code": "601318", "name": "中国平安", "exchange": "SSE", "pinyin": "zgpa"},
+        "000002": {"code": "000002", "name": "万科A", "exchange": "SZSE"},
+    })
     history = client.get("/api/stocks/600519/history?period=5d").json()["data"]
     assert len(history["points"]) == 5
     assert history["points"][-1]["close"] == 1798
     matches = client.get("/api/stocks/search?q=茅台").json()["data"]
     assert matches[0]["code"] == "600519"
+    assert client.get("/api/stocks/search?q=zgpa").json()["data"][0]["code"] == "601318"
+    assert client.get("/api/stocks/search?q=０００００２").json()["data"][0]["code"] == "000002"
+
+
+def test_profile_for_stock_outside_demo_list(monkeypatch):
+    monkeypatch.setattr(stock_directory, "catalog", lambda: {
+        "601318": {"code": "601318", "name": "中国平安", "exchange": "SSE"},
+    })
+    monkeypatch.setattr(stock_directory, "_company", lambda *_: {"industry": "保险业", "source": "akshare"})
+    data = client.get("/api/stocks/601318/profile").json()["data"]
+    assert (data["name"], data["exchange"], data["industry"], data["source"]) == ("中国平安", "SSE", "保险业", "akshare")
 
 
 def test_cors_allowed():

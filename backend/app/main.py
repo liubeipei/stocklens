@@ -15,6 +15,7 @@ from app.services.hotfeed import get_hot, refresh_market
 from app.services.offsite import OffsiteUnavailable, get_item, get_offsite, start_auto_refresh
 from app.services.juflow import JuFlowNotConfigured
 from app.services.stock_service import InvalidPeriod, StockNotFound, StockService
+from app.services.stock_directory import stock_name
 
 load_env_file()
 
@@ -41,10 +42,7 @@ app.include_router(stocks_router)
 @app.get("/api/offsite")
 @app.post("/api/offsite")
 def offsite(request: Request, kind: str, code: str, q: str = "", sort: str = "time"):
-    try:
-        company = request.app.state.service.profile(code)["name"]
-    except StockNotFound:
-        company = ""
+    company = stock_name(code, (request.app.state.repository.get(code) or {}).get("name", ""))
     try:
         return {"success": True, "data": get_offsite(kind, code, q, company,
                                                     refresh=request.method == "POST", sort=sort)}

@@ -1,24 +1,25 @@
 # StockLens 股镜
 
-StockLens 是面向 A 股学习者与研究人员的轻量行情研究工作台。当前版本使用固定演示数据，重点验证“输入股票代码 → HTTP 请求 → 后端查询 Mock 数据 → 返回 JSON → 前端同步更新”的完整链路；不提供实时行情、交易或投资建议。
+StockLens 是面向 A 股学习者与研究人员的轻量行情研究工作台。实时行情和自选列表使用腾讯公开行情，数据时点以行情源为准。场外信息来自公开信源，按股票代码或关键词抓取财经新闻、国家政策、股吧讨论和 JuFlow 订阅快讯，经清洗、去重后存入 SQLite 并在前端展示。
+
+**访问入口**：[课程服务器](http://bupt.ibyteai.com:21797/) · [GitHub 源码](https://github.com/liubeipei/stocklens)。课程服务器的可达性取决于访问者所在的网络。
 
 ## 已实现
 
-- 六位代码与中文名称搜索、搜索建议、格式校验、404 与重试反馈
-- 五只预置股票的报价、基础指标、近五日/日/周/月历史走势与成交量
-- 悬停图表详情、全屏图表、可访问的数据表替代
-- 自选添加/移除及 LocalStorage 持久化
-- 公司简介、关键事件、相关股票、资讯分类
-- 请求超时、快速切换时取消旧请求、移动端自选抽屉
-- 独立 FastAPI Mock API 与可部署的同源站点 API
+- 按代码、简称或目录提供的拼音首字母检索沪深京 A 股。五只预置股票用于初始化自选，自选列表可增删并在本地保存。
+- 腾讯行情看板支持分时、五日和 11 种 K 线周期，以及前复权、区间统计和全屏。
+- 价格均线、成交量 MA5/MA10、MACD 和固定位置的悬浮明细，与十字线联动。图表另有可展开的数据表。
+- 个股行情下方直接浏览新闻、讨论、公告、政策和 JuFlow 订阅。右栏显示公司资料和订阅号。
+- 提供 FastAPI 后端和可直接部署的同源服务。移动端支持自选抽屉和可横向滚动的行情周期栏。
 
-所有行情、事件与资讯均明确标记为演示内容。
+公司简介通过 AKShare 读取巨潮资讯，关键事件和相关个股中的演示内容仍标注为「演示」。实时行情和场外资讯显示各自的信源。
 
 ## 技术结构
 
 ```text
 frontend/  React 19 + TypeScript + Vinext/Vite + Lucide
-backend/   FastAPI + Uvicorn + 固定 JSON Mock
+backend/   FastAPI + Uvicorn + AKShare + 腾讯行情 + SQLite
+deploy/    单端口服务入口与前端构建产物
 docs/      PRD、设计与技术文档
 ```
 
@@ -26,7 +27,7 @@ docs/      PRD、设计与技术文档
 
 ## 本地运行
 
-需要 Node.js 22+、pnpm，以及 Python 3.11+。
+需要 Node.js 22+、pnpm，以及 64 位 Python 3.11.5 或更高版本。
 
 后端：
 
@@ -48,6 +49,20 @@ pnpm dev
 ```
 
 打开 `http://localhost:3000`。FastAPI 文档位于 `http://localhost:8000/docs`。
+
+## 实时行情
+
+首页和左侧「实时行情」打开真实行情看板，支持输入沪深京 A 股代码。个股资料与订阅号位于右栏，场外信息位于图表下方。自选列表与分时看板共用数据源，涨跌幅按最近分时价与信源昨收计算。支持分时、五日、日／周／月／季／年 K 及 1／5／15／30／60／120 分钟 K。日 K 及以上周期可切换前复权，季 K 和年 K 由信源月 K 汇总。行情每 30 秒尝试更新。各周期支持 MA5/10/20/30/60 和 MACD（12, 26, 9）。日 K 的棕色标记表示成交量达到此前 20 个交易日均量的两倍。
+
+行情接口为 `GET /api/stocks/600519/market?period=day`，前复权加 `adjust=qfq`。`period` 也支持 `minute`、`5day`、`week`、`month`、`quarter`、`year`、`m1`、`m5`、`m15`、`m30`、`m60` 和 `m120`。成交量单位为手，页面显示数据时点和来源。分时成交量和成交额由行情源的累计值差分得到。MA 按完整窗口计算，MACD 在第 34 个数据点后显示柱值。信源暂不可用时仅回显该股票同周期、同复权方式的真实缓存。悬浮明细固定在图表右上角，开启「区间统计」后可在图上选取两个端点。「涨跌归因」提供大幅涨跌标记和同日场外资讯线索。
+
+安装后端依赖后，本地单端口预览可运行 `STOCKLENS_HOST=127.0.0.1 PORT=21804 backend/.venv/bin/python deploy/server.py`，然后打开 `http://127.0.0.1:21804/#/analysis/600519`。如果修改过前端源码，先按下文的 Vite 命令重新构建。行情请求需要访问腾讯公开接口。
+
+### A 股检索与公司资料
+
+- `GET /api/stocks/search?q=中国平安` 搜索沪深京 A 股代码或简称，每次至多返回 8 条。目录通过 [AKShare](https://github.com/akfamily/akshare) 同步交易所资料，并用巨潮资讯的证券目录补足，部分收录证券可能已退市。
+- `GET /api/stocks/601318/profile` 查询公司简介、所属行业、成立日期、上市日期和办公地址。实际字段以巨潮资讯返回为准。
+- 目录同步结果缓存在 `data/stock_directory.json`，可用 `STOCKLENS_STOCK_DIRECTORY` 指定缓存路径。首次启动可后台同步，也可预先执行 `PYTHONPATH=backend backend/.venv/bin/python -m app.services.stock_directory`。
 
 ## API
 
@@ -80,7 +95,7 @@ pnpm dev
 # 2. 订阅这五个源，生成 API Key，写入 deploy/stocklens.env（已 gitignore，权限 600）
 python3 integrations/juflow/setup_market_feeds.py --base http://127.0.0.1:8680
 # 3. 启动 StockLens，服务会自动读取 deploy/stocklens.env
-PORT=21797 python3 deploy/server.py
+PORT=21797 backend/.venv/bin/python deploy/server.py
 ```
 
 `deploy/stocklens.env` 包含 `JUFLOW_BASE_URL`、`JUFLOW_API_KEY`、`JUFLOW_SOURCE_IDS`，不要提交。最多可配置 8 个订阅源。命令行 `python -m app.cli` 仍只用于单只股票。
@@ -102,11 +117,11 @@ cd backend
 
 ### JuFlow 订阅
 
-场外管道采用课程指南的轻量轨道，参考 [JuFlow](https://github.com/rockbenben/juflow) 将抓取、清洗、入库和阅读分开。StockLens 的第四个标签「JuFlow 订阅」对接其 `GET /api/v1/articles/`，只读取 JuFlow 已抓取的内容。订阅、调度和上游凭证仍由 JuFlow 管理。
+场外信息的「订阅」标签通过 `GET /api/v1/articles/` 读取 [JuFlow](https://github.com/rockbenben/juflow) 已抓取的内容。订阅、调度和上游凭证由 JuFlow 管理。
 
 1. 在自己的 JuFlow 实例添加公开订阅并确认已经产生文章。在设置中生成 API Key，并获取将用于展示的订阅源 UUID（文章响应的 `source.id`）。
 2. 在 StockLens 后端的进程环境或服务配置注入 `JUFLOW_BASE_URL`、`JUFLOW_API_KEY`、`JUFLOW_SOURCE_IDS`。地址用 HTTPS，服务同机时可用本机 HTTP。订阅源 ID 以逗号分隔，最多 8 个。
-3. 重启 StockLens，打开「场外信息 → JuFlow 订阅」。默认按当前股票代码或已知公司名匹配，输入关键词可筛选允许展示的订阅内容。可以通过 `GET /api/offsite?kind=juflow&code=300059` 读取结果。
+3. 重启 StockLens，打开「场外信息 → 订阅」。默认按当前股票代码或已知公司名匹配，输入关键词可筛选允许展示的订阅内容。可以通过 `GET /api/offsite?kind=juflow&code=300059` 读取结果。
 
 只配置可以向 StockLens 访问者展示的公开订阅。API Key 由服务端通过 `X-API-Key` 请求头发送，浏览器不会获得该 Key。配置文件不要提交到 GitHub。
 
@@ -118,14 +133,14 @@ cd backend
 - 点击公告标题进入独立详情页，只展示清洗后的正文。详情接口为 `GET /api/announcements/{code}/{article_id}`。
 - 使用东方财富公开公告列表和正文接口，每次最多同步最新 5 条公告的第 1 页。完整文件通过原始 PDF 链接阅读。
 - SQLite 同时保留原始文本和清洗后文本。清洗会去除 HTML 标签、空白及排版换行；按公告 ID 和正文指纹去重。
-- 同一股票缓存 15 分钟；上游临时失败时显示已有记录或清晰的错误信息。行情和旧版演示资讯仍使用 Mock 数据。
+- 同一股票缓存 15 分钟。上游临时失败时显示已有记录或相应错误。
 - 独立 FastAPI 支持该接口，课程服务器可使用下方单端口部署方式。服务需能通过 HTTPS 访问东方财富。
 
 构建并启动课程服务器版本（从项目根目录运行）：
 
 ```bash
 pnpm --dir frontend exec vite build --config vite.standalone.config.ts
-PORT=21797 python3 deploy/server.py
+PORT=21797 backend/.venv/bin/python deploy/server.py
 ```
 
 如需上传单端口部署包，从项目根目录执行：
@@ -133,32 +148,34 @@ PORT=21797 python3 deploy/server.py
 ```bash
 tar -czf stocklens-offsite.tgz \
   -C "$PWD/deploy" server.py stocks.json site \
-  -C "$PWD/backend" app/__init__.py app/services/__init__.py app/services/announcements.py app/services/offsite.py app/services/juflow.py app/services/hotfeed.py app/services/envfile.py
+  -C "$PWD/backend" requirements.txt app/__init__.py app/services/__init__.py app/services/announcements.py \
+  app/services/offsite.py app/services/juflow.py app/services/hotfeed.py app/services/envfile.py \
+  app/services/series.py app/services/bloggers.py app/services/market_quotes.py app/services/stock_directory.py \
+  -C "$PWD" data/bloggers/roster.json
 ```
 
-解压后运行 `PORT=21797 python3 server.py`。数据库会写入 `data/announcements.sqlite3`，也可通过 `STOCKLENS_ANNOUNCEMENTS_DB` 配置路径。
+解压并在 Python 虚拟环境中运行 `python -m pip install -r requirements.txt` 后，运行 `PORT=21797 python server.py`。数据库会写入 `data/announcements.sqlite3`，也可通过 `STOCKLENS_ANNOUNCEMENTS_DB` 配置路径。
 
 ### Mock 行情与资讯
 
 - `GET /api/health`
-- `GET /api/stocks/search?q=东方财富`
 - `GET /api/stocks/{code}/quote`
 - `GET /api/stocks/{code}/history?period=1d|1w|1m|3m|6m|ytd|1y|2y|5y|10y|all`(兼容旧的 `5d|day|week|month`;1天为分钟级,返回 `granularity`/`reference`;1天以外的长周期为确定性演示序列)
 - `GET /api/stocks/sparklines?codes=300059,600519`(侧边栏迷你折线)
 - `GET /api/news/{id}`(按编号读取已保存的单条资讯,供资讯详情页使用;返回 `images` 配图和 `related` 相关资讯。配图来源:JuFlow `cover_image` 与正文 `<img>`、股吧/政策正文 `<img>`;东方财富文章在首次打开详情时读取原文页 `ContentBody` 正文区,过滤二维码/广告/追踪像素/过小图片后缓存,页面直接引用原站图片)
-- 前端路由:`#analysis` 自选首页,`#/stock/300059` 个股独立详情页,`#news` 资讯舆情,`#/news/<24位编号>` 资讯详情页(列表里每条资讯点击进入)
-- `GET /api/stocks/{code}/profile`
+- 前端路由：`#analysis` 自选首页，`#/analysis/300059` 个股行情与资料（兼容旧链接 `#/stock/300059`），`#news` 资讯舆情，`#/news/<24位编号>` 资讯详情页。
 - `GET /api/stocks/{code}/news?type=all|news|announcement|discussion|report`
 - `GET /api/stocks/{code}/events`
 - `GET /api/stocks/{code}/related`
 
-成功响应统一为 `{ "success": true, "source": "mock", "data": ... }`，错误响应统一为 `{ "success": false, "error": ... }`。
+成功响应形如 `{ "success": true, "source": "tencent", "data": ... }`。`source` 标识对应接口的来源。错误响应形如 `{ "success": false, "error": ... }`。
 
 ## 验证
 
 ```bash
-cd backend && .venv/bin/python -m pytest -q
-cd frontend && pnpm exec tsc --noEmit && pnpm build
+(cd backend && .venv/bin/python -m pytest -q)
+pnpm --dir frontend exec tsc --noEmit
+pnpm --dir frontend exec vite build --config vite.standalone.config.ts
 ```
 
 ## 合规说明

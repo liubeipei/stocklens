@@ -7,6 +7,7 @@ Sources
 Every item goes through the same clean / fingerprint-dedup / SQLite pipeline as the per-stock
 feeds (see offsite.py). The stored history accumulates, so the board shows recent items, not
 only the last scan.
+Stock searches also read the corresponding company news feed.
 """
 
 from contextlib import closing
@@ -74,6 +75,79 @@ def _gather(names, settings):
     return rows, failed
 
 
+def _stock_query(keyword, names):
+    if keyword in names or _CODE.fullmatch(keyword):
+        return keyword, names.get(keyword, "")
+    if len(keyword) < 2:
+        return None
+    matches = [(code, name) for code, name in names.items() if keyword in name]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _matches_item(item, terms, code=""):
+    text = (item["title"] + " " + item["clean_text"]).casefold()
+    if code and (code in _CODE.findall(text) or any(m["code"] == code for m in item.get("mentions", []))):
+        return True
+    return any(term.casefold() in text for term in terms if term)
+
+
+def _market_items(db, scan, terms=(), code=""):
+    items = []
+    for item_id in json.loads(scan[1]):
+        row = db.execute("SELECT payload FROM offsite_items WHERE id=?", (item_id,)).fetchone()
+        if row:
+            item = json.loads(row[0])
+            if (not terms and not code) or _matches_item(item, terms, code):
+                items.append(item)
+    return items
+
+
+def _make_feed(items, sort, checked_at, state, stats, failed, settings, keyword="", code="", name=""):
+    for item in items:
+        item["hot_score"] = offsite.hot_score(item, keyword, code, name)
+    if sort == "hot":
+        items.sort(key=lambda item: (item["hot_score"], item["published_at"] or ""), reverse=True)
+    else:
+        items.sort(key=lambda item: item["published_at"] or "", reverse=True)
+    counts = {}
+    for item in items:
+        counts[item["publisher"]] = counts.get(item["publisher"], 0) + 1
+    return {
+        "items": items, "status": state, "stats": stats, "sort": sort, "checked_at": checked_at,
+        "sources": [{"name": source, "count": count} for source, count in sorted(counts.items(), key=lambda kv: -kv[1])],
+        "failed_sources": failed, "juflow_configured": settings is not None,
+        "auto_refresh": offsite.auto_refresh_state(),
+    }
+
+
+def _search_stock(keyword, code, name, names, sort, refresh, settings):
+    terms = (name, keyword) if keyword != code else (name,)
+    try:
+        news = offsite.get_offsite("news", code, company=name, refresh=refresh)
+    except (OffsiteUnavailable, *offsite._SOURCE_ERRORS):
+        news = None
+    with closing(offsite._database()) as db:
+        scan = db.execute("SELECT checked, ids FROM offsite_scans WHERE key=?", (_KEY,)).fetchone()
+        items = _market_items(db, scan, terms, code) if scan else []
+    if news is None and not items:
+        raise OffsiteUnavailable("个股财经新闻暂不可用，请稍后重试")
+    if news is not None:
+        urls = {item["url"] for item in items}
+        fingerprints = {offsite._fingerprint(item["clean_text"]) for item in items}
+        for item in news["items"]:
+            fingerprint = offsite._fingerprint(item["clean_text"])
+            if item["url"] in urls or fingerprint in fingerprints or not _matches_item(item, terms, code):
+                continue
+            item["mentions"] = _mentions(item, (code,), names)
+            items.append(item)
+            urls.add(item["url"])
+            fingerprints.add(fingerprint)
+    state = news["status"] if news is not None else "stale"
+    checked_at = news["checked_at"] if news is not None else datetime.fromtimestamp(scan[0], timezone.utc).isoformat()
+    return _make_feed(items, sort, checked_at, state, news["stats"] if news is not None else None,
+                      ["东方财富资讯检索"] if state == "stale" else [], settings, code=code, name=name or keyword)
+
+
 def get_hot(keyword="", sort="time", refresh=False, names=None):
     names = names or {}
     keyword = keyword.strip()
@@ -83,6 +157,9 @@ def get_hot(keyword="", sort="time", refresh=False, names=None):
         settings = juflow.config()
     except juflow.JuFlowNotConfigured:
         settings = None
+    stock = _stock_query(keyword, names)
+    if stock:
+        return _search_stock(keyword, *stock, names, sort, refresh, settings)
     with _LOCK, closing(offsite._database()) as db:
         scan = db.execute("SELECT checked, ids FROM offsite_scans WHERE key=?", (_KEY,)).fetchone()
         state, stats, failed = "cached", None, []
@@ -109,35 +186,9 @@ def get_hot(keyword="", sort="time", refresh=False, names=None):
                 raise OffsiteUnavailable("热点信源暂时不可用，请稍后重试")
             else:
                 state = "stale"
-        items = []
-        terms = ()
-        if keyword:
-            terms = (keyword, names.get(keyword, "")) if re.fullmatch(r"[0-9]{6}", keyword) else (keyword,)
-        for item_id in json.loads(scan[1]):
-            row = db.execute("SELECT payload FROM offsite_items WHERE id=?", (item_id,)).fetchone()
-            if row is None:
-                continue
-            item = json.loads(row[0])
-            text = (item["title"] + " " + item["clean_text"]).casefold()
-            codes = {m["code"] for m in item.get("mentions", [])}
-            if terms and not any(t and (t.casefold() in text or t in codes) for t in terms):
-                continue
-            item["hot_score"] = offsite.hot_score(item, keyword if not re.fullmatch(r"[0-9]{6}", keyword) else "", "", "")
-            items.append(item)
-    if sort == "hot":
-        items.sort(key=lambda item: (item["hot_score"], item["published_at"] or ""), reverse=True)
-    else:
-        items.sort(key=lambda item: item["published_at"] or "", reverse=True)
-    counts = {}
-    for item in items:
-        counts[item["publisher"]] = counts.get(item["publisher"], 0) + 1
-    return {
-        "items": items, "status": state, "stats": stats, "sort": sort,
-        "checked_at": datetime.fromtimestamp(scan[0], timezone.utc).isoformat(),
-        "sources": [{"name": name, "count": count} for name, count in sorted(counts.items(), key=lambda kv: -kv[1])],
-        "failed_sources": failed, "juflow_configured": settings is not None,
-        "auto_refresh": offsite.auto_refresh_state(),
-    }
+        items = _market_items(db, scan, (keyword,) if keyword else ())
+    checked_at = datetime.fromtimestamp(scan[0], timezone.utc).isoformat()
+    return _make_feed(items, sort, checked_at, state, stats, failed, settings, keyword=keyword)
 
 
 def refresh_market(names, log=print):

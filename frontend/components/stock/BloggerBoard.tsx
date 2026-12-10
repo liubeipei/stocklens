@@ -7,6 +7,7 @@ type Blogger = {
   avatar_url: string | null; summary: string; fetch_status: string;
 };
 type Item = { id: string; title: string; publisher: string; published_at: string | null; clean_text: string };
+type ApiResult<T> = { data?: T; error?: { message?: string } };
 type Detail = {
   blogger: Blogger; items: Item[]; status: 'live' | 'cached' | 'stale' | 'empty';
   checked_at: string | null; stats: { fetched: number; inserted: number; skipped: number } | null;
@@ -22,26 +23,46 @@ function Avatar({ person }: { person: Blogger }) {
   return <img className="blogger-avatar" src={person.avatar_url} alt="" onError={() => setFailed(true)}/>;
 }
 
-export default function BloggerBoard({ api }: { api: string }) {
+function useBloggers(api: string) {
   const [people, setPeople] = useState<Blogger[] | null>(null);
   const [error, setError] = useState('');
-  const [selected, setSelected] = useState('');
-  const [detail, setDetail] = useState<Detail | null>(null);
-  const [detailError, setDetailError] = useState('');
-  const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     fetch(`${api}/api/bloggers`, { signal: controller.signal })
-      .then((response) => response.json())
-      .then((body: { data?: { bloggers: Blogger[] }; error?: { message?: string } }) => {
+      .then((response) => response.json() as Promise<ApiResult<{ bloggers: Blogger[] }>>)
+      .then((body) => {
         if (!body.data) throw new Error(body.error?.message ?? '暂时无法读取订阅号名单');
         setPeople(body.data.bloggers);
-        setSelected((current) => current || body.data?.bloggers[0]?.id || '');
       })
       .catch((cause) => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : '暂时无法读取订阅号名单'); });
     return () => controller.abort();
   }, [api]);
+  return { people, error };
+}
+
+export function BloggerSidebar({ api }: { api: string }) {
+  const { people, error } = useBloggers(api);
+  return <section aria-labelledby="stock-bloggers-heading">
+    <div className="section-title"><h2 id="stock-bloggers-heading">订阅号</h2><a href="#bloggers">查看全部</a></div>
+    {!people?.length && <p className="empty-mini" role="status">{error || (people ? '暂无订阅号' : '正在读取订阅号…')}</p>}
+    {!!people?.length && <ul className="stock-bloggers">
+      {people.slice(0, 5).map((person) => <li key={person.id}>
+        <a href={`#bloggers/${person.id}`}>
+          <Avatar person={person}/><span><b>{person.name}</b><small>{person.platform_label}</small></span>
+        </a>
+      </li>)}
+    </ul>}
+  </section>;
+}
+
+export default function BloggerBoard({ api, initialPerson }: { api: string; initialPerson?: string }) {
+  const { people, error } = useBloggers(api);
+  const [selection, setSelected] = useState(initialPerson);
+  const selected = people?.find((person) => person.id === selection)?.id ?? people?.[0]?.id;
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [detailError, setDetailError] = useState('');
+  const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
     if (!selected) return;
@@ -49,8 +70,8 @@ export default function BloggerBoard({ api }: { api: string }) {
     setDetail(null);
     setDetailError('');
     fetch(`${api}/api/bloggers/${selected}`, { method: refresh ? 'POST' : 'GET', signal: controller.signal })
-      .then((response) => response.json())
-      .then((body: { data?: Detail; error?: { message?: string } }) => {
+      .then((response) => response.json() as Promise<ApiResult<Detail>>)
+      .then((body) => {
         if (!body.data) throw new Error(body.error?.message ?? '暂时无法读取这个订阅号');
         setDetail(body.data);
       })
