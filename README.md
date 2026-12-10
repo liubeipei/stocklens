@@ -8,7 +8,8 @@ StockLens 是面向 A 股学习者与研究人员的轻量行情研究工作台�
 
 - 按代码、简称或目录提供的拼音首字母检索沪深京 A 股。五只预置股票用于初始化自选，自选列表可增删并在本地保存。
 - 腾讯行情看板支持分时、五日和 11 种 K 线周期，以及前复权、区间统计和全屏。
-- 价格均线、成交量 MA5/MA10、MACD 和固定位置的悬浮明细，与十字线联动。图表另有可展开的数据表。
+- ECharts 联动价格、成交量和 MACD，支持空心 K 线、收盘线、布林带、区间高低点和缩放复位。悬浮明细固定在图表右上角。
+- 支持个股与大盘、行业或主题指数的走势对比，以及主力资金净流入和分单数据。
 - 个股行情下方直接浏览新闻、讨论、公告、政策和 JuFlow 订阅。右栏显示公司资料和订阅号。
 - 提供 FastAPI 后端和可直接部署的同源服务。移动端支持自选抽屉和可横向滚动的行情周期栏。
 
@@ -17,7 +18,7 @@ StockLens 是面向 A 股学习者与研究人员的轻量行情研究工作台�
 ## 技术结构
 
 ```text
-frontend/  React 19 + TypeScript + Vinext/Vite + Lucide
+frontend/  React 19 + TypeScript + Vinext/Vite + ECharts + Lucide
 backend/   FastAPI + Uvicorn + AKShare + 腾讯行情 + SQLite
 deploy/    单端口服务入口与前端构建产物
 docs/      PRD、设计与技术文档
@@ -57,6 +58,10 @@ pnpm dev
 行情接口为 `GET /api/stocks/600519/market?period=day`，前复权加 `adjust=qfq`。`period` 也支持 `minute`、`5day`、`week`、`month`、`quarter`、`year`、`m1`、`m5`、`m15`、`m30`、`m60` 和 `m120`。成交量单位为手，页面显示数据时点和来源。分时成交量和成交额由行情源的累计值差分得到。MA 按完整窗口计算，MACD 在第 34 个数据点后显示柱值。信源暂不可用时仅回显该股票同周期、同复权方式的真实缓存。悬浮明细固定在图表右上角，开启「区间统计」后可在图上选取两个端点。「涨跌归因」提供大幅涨跌标记和同日场外资讯线索。
 
 安装后端依赖后，本地单端口预览可运行 `STOCKLENS_HOST=127.0.0.1 PORT=21804 backend/.venv/bin/python deploy/server.py`，然后打开 `http://127.0.0.1:21804/#/analysis/600519`。如果修改过前端源码，先按下文的 Vite 命令重新构建。行情请求需要访问腾讯公开接口。
+
+行情看板可切换标准 K 线、空心 K 线和收盘线，可开启 20 期、两倍标准差的布林带。区间高低点随滚轮和底部滑块缩放更新，点击「复位缩放」恢复完整显示范围。放量标记显示成交量相对前 20 个交易日均量的倍数。涨跌停标记使用腾讯行情返回的当前交易日限价。
+
+图表下方的「走势对比」按共同交易日计算个股、沪深300及所选行业或主题指数的累计涨跌幅。「资金流向」展示东方财富经 AKShare 提供的日度主力净流入和分单数据。两组数据可通过 `GET /api/stocks/300750/market-research?sector=auto` 读取。
 
 ### A 股检索与公司资料
 
@@ -150,7 +155,7 @@ tar -czf stocklens-offsite.tgz \
   -C "$PWD/deploy" server.py stocks.json site \
   -C "$PWD/backend" requirements.txt app/__init__.py app/services/__init__.py app/services/announcements.py \
   app/services/offsite.py app/services/juflow.py app/services/hotfeed.py app/services/envfile.py \
-  app/services/series.py app/services/bloggers.py app/services/market_quotes.py app/services/stock_directory.py \
+  app/services/series.py app/services/bloggers.py app/services/market_quotes.py app/services/stock_directory.py app/services/market_research.py \
   -C "$PWD" data/bloggers/roster.json
 ```
 

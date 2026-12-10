@@ -1,6 +1,8 @@
 'use client';
 
-import { useMemo, useState, type MouseEvent } from 'react';
+import { useMemo, useState } from 'react';
+import type { EChartsCoreOption } from 'echarts/core';
+import FinanceCanvas from './FinanceCanvas';
 import { DOWN, UP } from './Sparkline';
 import type { StockNewsClue } from './OffsiteFeed';
 
@@ -11,8 +13,15 @@ export type MarketBar = {
   dif: number | null; dea: number | null; macd: number | null; volume_spike: boolean; volume_ratio: number | null;
 };
 
-const W = 960, LEFT = 20, RIGHT = 875, TOP = 20, PRICE = 265, VOL_TOP = 294, VOL = 352, MACD_TOP = 379, MACD = 477;
+export type LimitEvent = { direction: 'up' | 'down'; at_limit: boolean; price: number };
+export function limitLabel(event: LimitEvent) {
+  return (event.at_limit ? '' : '触及') + (event.direction === 'up' ? '涨停' : '跌停');
+}
 const CLOSE = '#2469c9', AVG = '#aa751b', NEUTRAL = '#7890a6';
+const BOLL = '#6254a5';
+const BOLL_WINDOW = 20;
+const PRICE_STYLES = [['candle', 'K 线'], ['hollow', '空心 K'], ['close', '收盘线']] as const;
+export type PriceStyle = (typeof PRICE_STYLES)[number][0];
 const MA = [['ma5', '#a35e0d'], ['ma10', '#7454cb'], ['ma20', '#177d9a'], ['ma30', '#ba4933'], ['ma60', '#24734f']] as const;
 const VOLUME_MA = [[5, AVG], [10, CLOSE]] as const;
 const format = (n?: number | null, decimals = 2) => n == null ? '—' : n.toLocaleString('zh-CN', {
@@ -24,26 +33,40 @@ const tone = (change: number) => change > 0 ? UP : change < 0 ? DOWN : NEUTRAL;
 const signed = (value: number | null, suffix = '') => value == null ? '—' : `${value > 0 ? '+' : ''}${format(value)}${suffix}`;
 const changeClass = (value: number | null) => value == null || value === 0 ? '' : value > 0 ? 'up' : 'down';
 
-function path(values: (number | null | undefined)[], x: (i: number) => number, y: (v: number) => number) {
-  let open = false;
-  return values.map((value, i) => {
-    if (value == null) { open = false; return ''; }
-    const command = open ? 'L' : 'M';
-    open = true;
-    return command + x(i).toFixed(1) + ',' + y(value).toFixed(1);
-  }).join(' ');
-}
-
-export default function AnalysisChart({ history, visibleCount, periodLabel, line, intraday, daily, reference, movingAverages, oscillator, selectRange, showClues, newsClues }: {
+export default function AnalysisChart({ history, visibleCount, periodLabel, line, intraday, daily, reference, priceStyle, onPriceStyle,
+  showBoll, onToggleBoll, movingAverages, oscillator, selectRange, showClues, newsClues, limitDate, limitEvents }: {
   history: MarketBar[]; visibleCount: number; periodLabel: string; line: boolean; intraday: boolean; daily: boolean;
   reference: number | null; movingAverages: boolean; oscillator: boolean;
-  selectRange: boolean; showClues: boolean; newsClues?: StockNewsClue[];
+  priceStyle: PriceStyle; onPriceStyle: (style: PriceStyle) => void; showBoll: boolean; onToggleBoll: () => void;
+  selectRange: boolean; showClues: boolean; newsClues?: StockNewsClue[]; limitDate?: string; limitEvents?: LimitEvent[];
 }) {
   const [cursor, setCursor] = useState<number | null>(null);
   const [pinnedTime, setPinned] = useState<string | null>(null);
   const [startTime, setStart] = useState<string | null>(null);
   const [endTime, setEnd] = useState<string | null>(null);
-  const bars = history.slice(-visibleCount);
+  const [zoomWindow, setZoomWindow] = useState<[number, number] | null>(null);
+  const [zoomReset, setZoomReset] = useState(0);
+  const bars = useMemo(() => history.slice(-visibleCount), [history, visibleCount]);
+  const plotLine = line || priceStyle === 'close';
+  const canShowBoll = !line && history.length >= BOLL_WINDOW;
+  const bands = useMemo(() => {
+    if (!showBoll || !canShowBoll) return null;
+    let sum = 0;
+    let squares = 0;
+    return history.map((bar, index) => {
+      sum += bar.close;
+      squares += bar.close ** 2;
+      if (index >= BOLL_WINDOW) {
+        const oldest = history[index - BOLL_WINDOW].close;
+        sum -= oldest;
+        squares -= oldest ** 2;
+      }
+      if (index + 1 < BOLL_WINDOW) return null;
+      const middle = sum / BOLL_WINDOW;
+      const width = 2 * Math.sqrt(Math.max(0, squares / BOLL_WINDOW - middle ** 2));
+      return { upper: middle + width, middle, lower: middle - width };
+    }).slice(-visibleCount);
+  }, [history, visibleCount, showBoll, canShowBoll]);
   const volumeAverages = useMemo(() => VOLUME_MA.map(([window, color]) => {
     let total = 0;
     const values = history.map((bar, index) => {
@@ -57,38 +80,31 @@ export default function AnalysisChart({ history, visibleCount, periodLabel, line
     const index = time == null ? -1 : bars.findIndex((bar) => bar.time === time);
     return index < 0 ? null : index;
   };
+  const last = bars.length - 1;
+  const viewLast = Math.min(zoomWindow?.[1] ?? last, last);
+  const viewFirst = Math.min(zoomWindow?.[0] ?? 0, viewLast);
+  const extremes = useMemo(() => {
+    let high = { index: viewFirst, price: -Infinity };
+    let low = { index: viewFirst, price: Infinity };
+    for (let index = viewFirst; index <= viewLast; index++) {
+      const bar = bars[index];
+      const top = plotLine ? bar.close : bar.high ?? bar.close;
+      const bottom = plotLine ? bar.close : bar.low ?? bar.close;
+      if (top > high.price) high = { index, price: top };
+      if (bottom < low.price) low = { index, price: bottom };
+    }
+    return { high, low };
+  }, [bars, plotLine, viewFirst, viewLast]);
   const pinned = indexAt(pinnedTime);
+  const visiblePinned = pinned != null && pinned >= viewFirst && pinned <= viewLast ? pinned : null;
   const start = indexAt(startTime);
   const end = indexAt(endTime);
-  const last = bars.length - 1;
-  const selected = Math.min(cursor ?? pinned ?? last, last);
+  const selected = Math.max(viewFirst, Math.min(cursor ?? visiblePinned ?? viewLast, viewLast));
   const active = bars[selected];
-  const bottom = oscillator ? MACD : VOL;
-  const height = bottom + 28;
-  const x = (i: number) => LEFT + (i + 0.5) * (RIGHT - LEFT) / bars.length;
-  const prices = bars.flatMap((bar) => {
-    const range = line ? [bar.close, bar.average] : [bar.low, bar.high];
-    return [...range, ...(movingAverages ? MA.map(([key]) => bar[key]) : [])].filter((value): value is number => value != null);
-  });
-  if (line && reference != null) prices.push(reference);
-  const low = Math.min(...prices), high = Math.max(...prices);
-  const pad = Math.max((high - low) * .08, high * .0005, .01);
-  const y = (value: number) => TOP + (high + pad - value) * (PRICE - TOP) / (high - low + 2 * pad);
-  const maxVolume = Math.max(1, ...bars.map((bar) => bar.volume), ...volumeAverages.flatMap(({ values }) => values.map((value) => value ?? 0)));
-  const volumeY = (value: number) => VOL - value / maxVolume * (VOL - VOL_TOP);
-  const maxOsc = Math.max(.001, ...bars.flatMap((bar) => [bar.dif, bar.dea, bar.macd].map((value) => Math.abs(value ?? 0))));
-  const oscillatorY = (value: number) => (MACD + MACD_TOP) / 2 - value * (MACD - MACD_TOP - 12) / (2 * maxOsc);
-  const width = Math.max(1.2, Math.min(14, (RIGHT - LEFT) / bars.length * .67));
-  const priceTicks = Array.from({ length: 5 }, (_, i) => low + (high - low) * i / 4);
-  const sessions = intraday ? bars.flatMap((bar, i) => i === 0 || bar.time.slice(0, 10) !== bars[i - 1].time.slice(0, 10) ? [i] : []) : [];
-  const multiDay = sessions.length > 1;
-  const timeTicks = line && multiDay ? sessions : [...new Set(Array.from({ length: 5 }, (_, i) => Math.round(i * last / 4)))];
-  const showMacd = bars.some((bar) => bar.macd != null);
-  const axisTime = (value: string) => intraday ? multiDay ? value.slice(5, line ? 10 : 16) : value.slice(11, 16)
-    : daily ? value.slice(5) : periodLabel === '年 K' ? value.slice(0, 4) : value.slice(0, 10);
-  const pricePanelName = periodLabel + (line ? '走势' : '线图');
-  const barColor = (bar: MarketBar, index: number) => tone(bar.close - ((line ? bars[index - 1]?.close : bar.open) ?? bar.close));
+  const hasMacd = bars.some((bar) => bar.macd != null);
   const showAverage = bars.some((bar) => bar.average != null);
+  const paneCount = oscillator ? 3 : 2;
+  const volumeHeader = oscillator ? 47 : 65;
   const previousClose = (i: number) => line ? bars[i].reference ?? reference : bars[i - 1]?.close ?? reference;
   const closeChange = (i: number) => {
     const base = previousClose(i);
@@ -96,7 +112,7 @@ export default function AnalysisChart({ history, visibleCount, periodLabel, line
   };
   const change = closeChange(selected);
   const base = previousClose(selected);
-  const clueIndex = Math.min(pinned ?? selected, last);
+  const clueIndex = visiblePinned ?? selected;
   const clueBar = bars[clueIndex];
   const clues = showClues ? newsClues?.filter((item) => item.date === clueBar.time).slice(0, 3) : undefined;
   const rangeEnd = end ?? cursor ?? start ?? last;
@@ -106,17 +122,145 @@ export default function AnalysisChart({ history, visibleCount, periodLabel, line
   const first = selection[0];
   const final = selection.at(-1);
 
-  function pointAt(event: MouseEvent<SVGRectElement>) {
-    const { left, width } = event.currentTarget.getBoundingClientRect();
-    return Math.max(0, Math.min(last, Math.floor((event.clientX - left) / width * bars.length)));
-  }
-
   function choose(index: number) {
-    const time = bars[index].time;
+    const time = bars[index]?.time;
+    if (!time) return;
     if (!selectRange) { setPinned(index === pinned ? null : time); return; }
     if (start == null || end != null) { setStart(time); setEnd(null); }
     else setEnd(time);
   }
+
+  const rangeFrom = start == null ? null : bars[leftEdge].time;
+  const rangeTo = start == null ? null : bars[rightEdge].time;
+  const option = useMemo<EChartsCoreOption>(() => {
+    const dates = bars.map((bar) => bar.time);
+    const multiDay = intraday && dates[0].slice(0, 10) !== dates.at(-1)?.slice(0, 10);
+    const axisLabel = (time: string) => intraday ? multiDay ? time.slice(5, line ? 10 : 16) : time.slice(11, 16)
+      : daily ? time.slice(5) : periodLabel === '年 K' ? time.slice(0, 4) : time;
+    const seriesLine = (name: string, data: (number | null | undefined)[], color: string, axis = 0, dashed = false) => ({
+      type: 'line', name, data, xAxisIndex: axis, yAxisIndex: axis, showSymbol: false,
+      lineStyle: { width: 1.5, color, type: dashed ? 'dashed' : 'solid' }, itemStyle: { color },
+    });
+    const price = plotLine ? {
+      ...seriesLine(line ? '分时价' : '收盘价', bars.map((bar) => bar.close), CLOSE),
+      lineStyle: { width: 2, color: CLOSE },
+      areaStyle: { color: 'rgba(36,105,201,.08)', origin: 'start' },
+    } : {
+      type: 'candlestick', name: '股价',
+      data: bars.map((bar) => [bar.open, bar.close, bar.low, bar.high]),
+      itemStyle: { color: priceStyle === 'hollow' ? 'transparent' : UP, color0: DOWN, borderColor: UP, borderColor0: DOWN },
+      barMaxWidth: 12,
+    };
+    const limitBar = daily && limitDate ? bars.find((bar) => bar.time === limitDate) : null;
+    const events = limitBar ? (limitEvents ?? []).map((event) => ({
+      name: limitLabel(event),
+      coord: [limitBar.time, plotLine ? limitBar.close : event.direction === 'up' ? limitBar.high : limitBar.low],
+      itemStyle: { color: event.direction === 'up' ? UP : DOWN },
+      label: { position: event.direction === 'up' ? 'top' : 'bottom' },
+    })) : [];
+    const priceExtremes = ([
+      { name: '高', point: extremes.high, position: 'top' },
+      { name: '低', point: extremes.low, position: 'bottom' },
+    ] as const).flatMap(({ name, point, position }) => {
+      const time = bars[point.index].time;
+      if (events.some((event) => event.coord[0] === time && event.label.position === position)) return [];
+      const offset = (point.index - viewFirst) / Math.max(1, viewLast - viewFirst);
+      return [{
+        name: `${name} ${format(point.price)}`,
+        coord: [time, point.price],
+        symbolSize: 5,
+        itemStyle: { color: '#526b92' },
+        label: {
+          position, align: offset < .16 ? 'left' : offset > .84 ? 'right' : 'center',
+          color: '#3b5070', backgroundColor: '#edf3fc', padding: [2, 4], borderRadius: 3,
+        },
+      }];
+    });
+    const latest = bars.at(-1);
+    const priceSeries = {
+      ...price,
+      markPoint: { silent: true, symbol: 'circle', symbolSize: 9,
+        label: { formatter: '{b}', color: '#29384b', fontSize: 11 }, data: [...events, ...priceExtremes] },
+      markLine: {
+        silent: true, symbol: 'none', lineStyle: { color: '#6a82a4', opacity: .65, type: 'dashed' },
+        label: { show: false },
+        data: !line && latest && viewLast === bars.length - 1 ? [{ yAxis: latest.close }] : [],
+      },
+      markArea: {
+        silent: true, itemStyle: { color: 'rgba(36,105,201,.12)' },
+        data: rangeFrom && rangeTo ? [[{ xAxis: rangeFrom }, { xAxis: rangeTo }]] : [],
+      },
+    };
+    const barColor = (bar: MarketBar, index: number) =>
+      tone(bar.close - ((line ? bars[index - 1]?.close : bar.open) ?? bar.close));
+    const volume = {
+      type: 'bar', name: '成交量', xAxisIndex: 1, yAxisIndex: 1, barMaxWidth: 12,
+      data: bars.map((bar, index) => ({ value: bar.volume, itemStyle: { color: barColor(bar, index), opacity: .78 } })),
+      markPoint: {
+        symbol: 'circle', symbolSize: 6,
+        label: { formatter: '{b}', position: 'top', fontSize: 10, color: AVG },
+        data: bars.filter((bar) => bar.volume_spike && bar.volume_ratio != null).map((bar) => ({
+          name: format(bar.volume_ratio, 1) + '×', coord: [bar.time, bar.volume], itemStyle: { color: AVG },
+        })),
+      },
+    };
+    const clues = showClues ? bars.flatMap((bar, index) => {
+      const prior = bars[index - 1]?.close ?? reference;
+      return prior && Math.abs((bar.close - prior) / prior) >= .03
+        ? [{ value: [bar.time, bar.close], itemStyle: { color: tone(bar.close - prior) } }] : [];
+    }) : [];
+    const chartSeries = [
+      priceSeries,
+      ...(line && showAverage ? [seriesLine('均价', bars.map((bar) => bar.average), AVG, 0, true)] : []),
+      ...(line && reference != null ? [seriesLine('昨收', bars.map(() => reference), NEUTRAL, 0, true)] : []),
+      ...(movingAverages ? MA.map(([key, color]) => seriesLine(key, bars.map((bar) => bar[key]), color)) : []),
+      ...(bands ? (['upper', ...(!movingAverages ? ['middle'] as const : []), 'lower'] as const).map((key) =>
+        seriesLine('BOLL ' + key, bands.map((band) => band?.[key]), BOLL, 0, true)) : []),
+      ...(clues.length ? [{ type: 'scatter', name: '涨跌线索', data: clues, symbolSize: 7, z: 6 }] : []),
+      volume,
+      ...volumeAverages.map(({ window, color, values }) => seriesLine('成交量 MA' + window, values, color, 1)),
+      ...(oscillator ? [
+        { type: 'bar', name: 'MACD', xAxisIndex: 2, yAxisIndex: 2, barMaxWidth: 9,
+          data: bars.map((bar) => ({ value: bar.macd, itemStyle: { color: tone(bar.macd ?? 0), opacity: .75 } })) },
+        seriesLine('DIF', bars.map((bar) => bar.dif), CLOSE, 2),
+        seriesLine('DEA', bars.map((bar) => bar.dea), AVG, 2),
+      ] : []),
+    ];
+    const panes = Array.from({ length: paneCount }, (_, index) => index);
+    return {
+      animation: false,
+      grid: [
+        { left: 14, right: 61, top: '5%', height: oscillator ? '40%' : '58%' },
+        { left: 14, right: 61, top: oscillator ? '54%' : '72%', height: oscillator ? '13%' : '13%' },
+        ...(oscillator ? [{ left: 14, right: 61, top: '74%', height: '12%' }] : []),
+      ],
+      xAxis: panes.map((index) => ({
+        type: 'category', data: dates, gridIndex: index,
+        axisLabel: { show: index === paneCount - 1, formatter: axisLabel, hideOverlap: true, color: '#596779', fontSize: 10 },
+        axisPointer: { label: { show: index === paneCount - 1, backgroundColor: '#2d496b', fontSize: 11, padding: [4, 6] } },
+        axisLine: { lineStyle: { color: '#e5e9ef' } }, axisTick: { show: false }, splitLine: { show: false },
+      })),
+      yAxis: panes.map((index) => ({
+        type: 'value', gridIndex: index, position: 'right', scale: index !== 1,
+        splitNumber: index === 0 ? 4 : 2, splitLine: { lineStyle: { color: '#e8edf3' } },
+        axisLabel: { color: '#596779', fontSize: 10, formatter: (value: number) => index === 1 ? compact.format(value) : format(value) },
+        ...(index === 0 ? {
+          min: (extent: { min: number; max: number }) => extent.min - Math.max(.01, (extent.max - extent.min) * .12),
+          max: (extent: { min: number; max: number }) => extent.max + Math.max(.01, (extent.max - extent.min) * .14),
+        } : {}),
+      })),
+      axisPointer: { link: [{ xAxisIndex: 'all' }], label: { show: false } },
+      tooltip: { trigger: 'axis', showContent: false, axisPointer: { type: 'cross', label: { show: false },
+        crossStyle: { color: '#8090a6' }, lineStyle: { color: '#8090a6', type: 'dashed' } } },
+      dataZoom: [
+        { type: 'inside', xAxisIndex: panes, minValueSpan: Math.min(7, Math.max(0, dates.length - 1)), zoomOnMouseWheel: true, moveOnMouseMove: !selectRange },
+        { type: 'slider', xAxisIndex: panes, minValueSpan: Math.min(7, Math.max(0, dates.length - 1)),
+          height: 16, bottom: 9, borderColor: '#e5e9ef', fillerColor: '#dceaff', brushSelect: false, showDetail: false, showDataShadow: false },
+      ],
+      series: chartSeries,
+    };
+  }, [bars, volumeAverages, oscillator, paneCount, line, plotLine, priceStyle, bands, extremes, viewFirst, viewLast,
+    daily, intraday, reference, periodLabel, showAverage, movingAverages, showClues, limitDate, limitEvents, rangeFrom, rangeTo, selectRange]);
 
   const details = [
     ['时间', active.time],
@@ -125,9 +269,14 @@ export default function AnalysisChart({ history, visibleCount, periodLabel, line
     ['涨跌额', signed(base ? active.close - base : null), changeClass(change)],
     ['涨跌幅', signed(change, '%'), changeClass(change)],
     ['成交量', `${compact.format(active.volume)}手`],
+    ...(active.volume_spike ? [['异常放量', `前 20 日均量的 ${format(active.volume_ratio, 1)} 倍`]] : []),
+    ...(limitDate && active.time === limitDate ? (limitEvents ?? []).map((event) =>
+      [limitLabel(event), format(event.price), event.direction]) : []),
     ['成交额', active.amount == null ? '—' : `${compact.format(active.amount)}元`],
     ...(!line ? [['换手率', active.turnover_rate == null ? '—' : `${format(active.turnover_rate)}%`]] : []),
   ];
+  const activeBand = bands?.[selected];
+  const extremaLabel = !line && plotLine ? '收盘' : '区间';
 
   return <>
     {selectRange && <div className="analysis-range" aria-live="polite">
@@ -140,113 +289,67 @@ export default function AnalysisChart({ history, visibleCount, periodLabel, line
         <div><dt>累计成交量</dt><dd>{compact.format(selection.reduce((sum, bar) => sum + bar.volume, 0))}手</dd></div>
       </dl>}
     </div>}
-    {movingAverages && <div className="analysis-readout" aria-label="价格均线">
-      {MA.map(([key, color]) => <span key={key} style={{ color }}>{key.toUpperCase().replace('MA', 'MA ')} <b>{format(active[key])}</b></span>)}
-    </div>}
-    <div className="analysis-stage">
-    <div className="analysis-canvas">
-      <svg viewBox={'0 0 ' + W + ' ' + height} role="group" aria-label={pricePanelName + '、成交量' + (oscillator ? '和 MACD' : '')}>
-        {[...new Set(priceTicks)].map((value) => <g key={value}>
-          <line x1={LEFT} x2={RIGHT} y1={y(value)} y2={y(value)} className="analysis-gridline"/>
-          <text x={RIGHT + 9} y={y(value) + 4}>{format(value)}</text>
-        </g>)}
-        {timeTicks.map((i) => <g key={i}>
-          <line x1={x(i)} x2={x(i)} y1={TOP} y2={bottom} className="analysis-gridline"/>
-          <text x={Math.max(LEFT + 21, Math.min(x(i), RIGHT - 21))} y={height - 8} textAnchor="middle">{axisTime(bars[i].time)}</text>
-        </g>)}
-        {start != null && <rect className="analysis-range-band" x={x(leftEdge) - (RIGHT - LEFT) / bars.length / 2}
-          y={TOP} width={(rightEdge - leftEdge + 1) * (RIGHT - LEFT) / bars.length} height={bottom - TOP}/>}
-        {line ? <>
-          {reference != null && <g>
-            <line x1={LEFT} x2={RIGHT} y1={y(reference)} y2={y(reference)} className="analysis-reference"/>
-            <text x={LEFT + 4} y={y(reference) - 4}>昨收 {format(reference)}</text>
-          </g>}
-          <path d={path(bars.map((b) => b.close), x, y)} className="analysis-line" stroke={CLOSE}/>
-          <path d={path(bars.map((b) => b.average), x, y)} className="analysis-line" stroke={AVG} strokeDasharray="4 3"/>
-        </> : bars.map((bar, i) => {
-          if (bar.open == null || bar.high == null || bar.low == null) return null;
-          const color = barColor(bar, i);
-          return <g key={bar.time} className="analysis-candle">
-            <line x1={x(i)} x2={x(i)} y1={y(bar.high)} y2={y(bar.low)} stroke={color}/>
-            <rect x={x(i) - width / 2} y={Math.min(y(bar.open), y(bar.close))}
-              width={width} height={Math.max(1, Math.abs(y(bar.open) - y(bar.close)))} fill={color}/>
-          </g>;
-        })}
-        {movingAverages && MA.map(([key, color]) =>
-          <path key={key} d={path(bars.map((bar) => bar[key]), x, y)} className="analysis-line" stroke={color}/>)}
-        {showClues && bars.map((bar, index) => {
-          const percent = closeChange(index);
-          if (percent == null || Math.abs(percent) < 3) return null;
-          return <circle key={bar.time} cx={x(index)} cy={y(bar.close)} r="3.5" fill={tone(percent)} stroke="white"/>;
-        })}
-        {[maxVolume, maxVolume / 2, 0].map((value) => <g key={value}>
-          <line x1={LEFT} x2={RIGHT} y1={volumeY(value)} y2={volumeY(value)} className="analysis-gridline"/>
-          <text x={RIGHT + 9} y={value === 0 ? VOL - 2 : volumeY(value) + 4}>{compact.format(value)}</text>
-        </g>)}
-        {bars.map((bar, i) => {
-          const top = volumeY(bar.volume);
-          return <g key={bar.time} className="analysis-volume-bar">
-            <rect x={x(i) - width / 2} y={top} width={width} height={VOL - top} fill={barColor(bar, i)} opacity=".76"/>
-            {bar.volume_spike && <circle cx={x(i)} cy={top - 3} r="2.4" fill={AVG}/>}
-          </g>;
-        })}
-        {volumeAverages.map(({ window, color, values }) =>
-          <path key={window} d={path(values, x, volumeY)} className="analysis-line" stroke={color}/>)}
-        {oscillator && <g className="analysis-macd-panel">
-          {showMacd ? <>
-            <line x1={LEFT} x2={RIGHT} y1={oscillatorY(0)} y2={oscillatorY(0)} className="analysis-gridline"/>
-            <text x={RIGHT + 9} y={oscillatorY(maxOsc) + 4}>{format(maxOsc, 3)}</text>
-            <text x={RIGHT + 9} y={oscillatorY(0) + 4}>0</text>
-            <text x={RIGHT + 9} y={oscillatorY(-maxOsc) + 4}>{format(-maxOsc, 3)}</text>
-            {bars.map((bar, i) => bar.macd == null ? null :
-              <rect key={bar.time} x={x(i) - width / 2} y={Math.min(oscillatorY(0), oscillatorY(bar.macd))}
-                width={width} height={Math.abs(oscillatorY(bar.macd) - oscillatorY(0))} fill={tone(bar.macd)} opacity=".65"/>)}
-            <path d={path(bars.map((b) => b.dif), x, oscillatorY)} className="analysis-line" stroke={CLOSE}/>
-            <path d={path(bars.map((b) => b.dea), x, oscillatorY)} className="analysis-line" stroke={AVG}/>
-          </> : <text x={(LEFT + RIGHT) / 2} y={(MACD + MACD_TOP) / 2} textAnchor="middle">数据点不足，累计 34 个后显示</text>}
-        </g>}
-        {(cursor != null || pinned != null) && <g className="analysis-crosshair" pointerEvents="none">
-          <line x1={x(selected)} x2={x(selected)} y1={TOP} y2={bottom}/>
-          <line x1={LEFT} x2={RIGHT} y1={y(active.close)} y2={y(active.close)}/>
-          <circle cx={x(selected)} cy={y(active.close)} r="4" fill={CLOSE}/>
-        </g>}
-        <g role="group" aria-label="成交量指标" className="analysis-subchart-heading">
-          <rect x={0} y={PRICE + 4} width={W} height={VOL_TOP - PRICE - 8}/>
-          <text x={LEFT} y={VOL_TOP - 10}>
-            <tspan>成交量 {volumeValue.format(active.volume)}手</tspan>
-            {volumeAverages.map(({ window, color, values }) => <tspan key={window} dx={14} fill={color}>
-              MA{window} {values[selected] == null ? '—' : `${volumeValue.format(values[selected])}手`}
-            </tspan>)}
-          </text>
-        </g>
-        {oscillator && <g role="group" aria-label="MACD 指标" className="analysis-subchart-heading">
-          <rect x={0} y={VOL + 3} width={W} height={MACD_TOP - VOL - 7}/>
-          <text x={LEFT} y={MACD_TOP - 9}>
-            <tspan>MACD（12, 26, 9）</tspan>
-            <tspan dx={14} fill={CLOSE}>DIF {format(active.dif, 4)}</tspan>
-            <tspan dx={14} fill={AVG}>DEA {format(active.dea, 4)}</tspan>
-            <tspan dx={14} fill={tone(active.macd ?? 0)}>MACD {format(active.macd, 4)}</tspan>
-          </text>
-        </g>}
-        <rect x={LEFT} y={TOP} width={RIGHT - LEFT} height={bottom - TOP} fill="transparent" tabIndex={0}
-          className="analysis-hit-target" aria-label="使用左右方向键逐条查看行情，按 Enter 选择"
-          onPointerMove={(event) => { if (event.pointerType !== 'touch') setCursor(pointAt(event)); }}
-          onPointerLeave={() => setCursor(null)}
-          onClick={(event) => { const index = pointAt(event); setCursor(index); choose(index); }}
-          onBlur={() => setCursor(null)}
+    <div className="analysis-stage finance-stage">
+      <div className="finance-chart-header">
+        <div className="finance-chart-tools">
+          {!line && <div className="finance-style-options" role="group" aria-label="图形样式">
+            {PRICE_STYLES.map(([style, label]) => <button type="button" key={style}
+              aria-pressed={priceStyle === style} onClick={() => onPriceStyle(style)}>{label}</button>)}
+          </div>}
+          {!line && <button type="button" className="finance-indicator-toggle" aria-pressed={Boolean(bands)}
+            disabled={!canShowBoll} title={canShowBoll ? '20 期均线，上下各两倍标准差' : '布林带需要至少 20 个数据点'}
+            onClick={onToggleBoll}>布林带</button>}
+        </div>
+        <div className="finance-chart-window" aria-label="当前显示区间">
+          <span>{extremaLabel}高 <b>{format(extremes.high.price)}</b></span>
+          <span>{extremaLabel}低 <b>{format(extremes.low.price)}</b></span>
+          <button type="button" disabled={viewFirst === 0 && viewLast === last}
+            onClick={() => setZoomReset((previous) => previous + 1)}>复位缩放</button>
+        </div>
+        {(movingAverages || bands) && <div className="analysis-readout" aria-label="价格指标">
+          {movingAverages && MA.map(([key, color]) => <span key={key} style={{ color }}><i/>{key.toUpperCase()} <b>{format(active[key])}</b></span>)}
+          {bands && <span className="finance-boll-readout" style={{ color: BOLL }} aria-label="布林带读数">
+            <i/> BOLL (20, 2) <span>上轨 <b>{format(activeBand?.upper)}</b></span>
+            <span>中轨 <b>{format(activeBand?.middle)}</b></span>
+            <span>下轨 <b>{format(activeBand?.lower)}</b></span>
+          </span>}
+        </div>}
+      </div>
+      <div className="finance-chart-panes">
+        <FinanceCanvas option={option} panes={paneCount} className="finance-main-chart"
+          label={periodLabel + '行情图，左右方向键浏览，Enter 选择'}
+          zoomReset={zoomReset}
+          onZoom={(first, end) => setZoomWindow((previous) => {
+            if (first === 0 && end === last) return null;
+            return previous?.[0] === first && previous[1] === end ? previous : [first, end];
+          })}
+          onHover={(index) => setCursor(index == null ? null : Math.max(0, Math.min(index, last)))}
+          onChoose={(index) => { if (bars[index]) { setCursor(index); choose(index); } }}
           onKeyDown={(event) => {
             if (event.key === 'Escape') { setCursor(null); setPinned(null); return; }
             if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); choose(selected); return; }
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
             event.preventDefault();
-            setCursor(event.key === 'Home' ? 0 : event.key === 'End' ? last :
-              Math.max(0, Math.min(last, selected + (event.key === 'ArrowLeft' ? -1 : 1))));
+            setCursor(event.key === 'Home' ? viewFirst : event.key === 'End' ? viewLast :
+              Math.max(viewFirst, Math.min(viewLast, selected + (event.key === 'ArrowLeft' ? -1 : 1))));
           }}/>
-      </svg>
-    </div>
-    {(cursor != null || pinned != null) && <div className="analysis-tooltip" aria-label="行情明细">
-      <dl>{details.map(([label, value, color]) => <div key={label}><dt>{label}</dt><dd className={color}>{value}</dd></div>)}</dl>
-    </div>}
+        <div role="group" aria-label="成交量指标" className="finance-subchart-heading" style={{ top: volumeHeader + '%' }}>
+          <span>成交量 {volumeValue.format(active.volume)}手</span>
+          {volumeAverages.map(({ window, color, values }) => <span key={window} style={{ color }}>
+            MA{window} {values[selected] == null ? '—' : `${volumeValue.format(values[selected])}手`}
+          </span>)}
+        </div>
+        {oscillator && <div role="group" aria-label="MACD 指标" className="finance-subchart-heading" style={{ top: '68%' }}>
+          <span>MACD（12, 26, 9）</span>
+          <span style={{ color: CLOSE }}>DIF {format(active.dif, 4)}</span>
+          <span style={{ color: AVG }}>DEA {format(active.dea, 4)}</span>
+          <span style={{ color: tone(active.macd ?? 0) }}>MACD {format(active.macd, 4)}</span>
+          {!hasMacd && <span>数据点不足</span>}
+        </div>}
+        {(cursor != null || visiblePinned != null) && <div className="analysis-tooltip" aria-label="行情明细">
+          <dl>{details.map(([label, value, color]) => <div key={label}><dt>{label}</dt><dd className={color}>{value}</dd></div>)}</dl>
+        </div>}
+      </div>
     </div>
     {showClues && <section className="analysis-range analysis-clues" aria-label="涨跌线索">
       <div><b>涨跌线索</b><span>{clueBar.time} · {signed(closeChange(clueIndex), '%')}</span></div>
@@ -255,8 +358,9 @@ export default function AnalysisChart({ history, visibleCount, periodLabel, line
         : <p>{newsClues ? '当前资讯中没有同日线索。' : '场外资讯尚未加载。'}</p>}
     </section>}
     <p className="analysis-chart-note">{line ? '蓝线为分时价，午休区间压缩。' + (showAverage ? ' 棕色虚线为均价。' : '') :
-      ('红涨绿跌。' + (daily ? ' 成交量上方的棕色圆点标记相对前 20 日均量达到 2 倍的交易日。' : ''))}
-      {oscillator ? ' MACD 副图蓝线为 DIF，棕线为 DEA。' : ''}</p>
+      ((plotLine ? '' : '红涨绿跌。') + (viewLast === last ? ' 横向虚线为图中最新收盘价。' : '')
+        + (daily ? ' 成交量上方标记相对前 20 日均量达到 2 倍的交易日。涨跌停标记使用当前交易日行情源限价。' : ''))}
+      {oscillator ? ' MACD 副图蓝线为 DIF，棕线为 DEA。' : ''} 滚轮缩放，拖动底部滑块调整范围。</p>
     <details className="chart-table"><summary>查看图表数据表（最近 {Math.min(bars.length, 60)} 条）</summary><div>
       <table><thead><tr>{['时间', ...(line ? ['分时价'] : ['开盘', '最高', '最低', '收盘']), '成交量（手）', ...MA.map(([key]) => key.toUpperCase()), 'DIF', 'DEA', 'MACD'].map((label) => <th key={label}>{label}</th>)}</tr></thead>
         <tbody>{bars.slice(-60).reverse().map((bar) => <tr key={bar.time}><td>{bar.time}</td>

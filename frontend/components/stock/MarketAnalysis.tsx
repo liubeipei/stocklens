@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Maximize, Minimize, RefreshCw, Star } from 'lucide-react';
-import AnalysisChart, { type MarketBar } from './AnalysisChart';
+import AnalysisChart, { limitLabel, type LimitEvent, type MarketBar, type PriceStyle } from './AnalysisChart';
+import MarketResearch from './MarketResearch';
 import type { StockNewsClue } from './OffsiteFeed';
 
 const PERIODS = [['minute', '分时'], ['5day', '五日'], ['day', '日 K'], ['week', '周 K'], ['month', '月 K'], ['quarter', '季 K'], ['year', '年 K'],
@@ -12,7 +13,7 @@ type Adjustment = 'raw' | 'qfq';
 type MarketQuote = {
   name: string; exchange: string; period: Period; adjust?: Adjustment; source: string; source_url: string;
   as_of: string; fetched_at: string; reference: number | null; status: 'live' | 'cached' | 'stale'; points: MarketBar[];
-  latest?: { price: number; reference: number | null; as_of: string } | null;
+  latest?: { price: number; reference: number | null; as_of: string; limit_events?: LimitEvent[] } | null;
 };
 const RANGES = [30, 60, 120, 300];
 const EXCHANGE: Record<string, string> = { SH: '上交所', SZ: '深交所', BJ: '北交所' };
@@ -27,6 +28,8 @@ export default function MarketAnalysis({ code, api, name, watched, onToggleWatch
   const [period, setPeriod] = useState<Period>('day');
   const [adjustment, setAdjustment] = useState<Adjustment>('raw');
   const [range, setRange] = useState(60);
+  const [priceStyle, setPriceStyle] = useState<PriceStyle>('candle');
+  const [showBoll, setShowBoll] = useState(false);
   const [showMA, setShowMA] = useState(true);
   const [showMACD, setShowMACD] = useState(true);
   const [showClues, setShowClues] = useState(false);
@@ -122,6 +125,8 @@ export default function MarketAnalysis({ code, api, name, watched, onToggleWatch
         {price != null && <div className={`analysis-quote ${percent == null || percent === 0 ? 'neutral' : percent > 0 ? 'up' : 'down'}`}>
           <b className="analysis-price">{price.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>
           {percent != null && <span>{percent > 0 ? '+' : ''}{percent.toFixed(2)}%</span>}
+          {latest?.limit_events?.map((event) => <span className={`analysis-limit-chip ${event.direction}`} key={event.direction}
+            title={`行情源限价 ${event.price.toFixed(2)} 元`}>{limitLabel(event)}</span>)}
         </div>}
       </div>
       <div className="analysis-heading-details">
@@ -173,9 +178,12 @@ export default function MarketAnalysis({ code, api, name, watched, onToggleWatch
       {data?.status === 'stale' && <p role="status" className="analysis-message">信源暂不可用，正在显示上次成功取得的行情。获取于 {localTime(data.fetched_at)}</p>}
       {points && visibleCount > 0 && <AnalysisChart key={`${period}:${adjust}:${range}:${selectRange}:${line ? points[0].time.slice(0, 10) : ''}`}
         history={points} visibleCount={visibleCount}
+        limitDate={latest?.as_of.slice(0, 10)} limitEvents={latest?.limit_events}
         periodLabel={periodLabel ?? ''} line={line} intraday={intraday} daily={period === 'day'} reference={previous ?? null}
+        priceStyle={priceStyle} onPriceStyle={setPriceStyle} showBoll={showBoll} onToggleBoll={() => setShowBoll((show) => !show)}
         movingAverages={showMA} oscillator={showMACD} selectRange={selectRange} showClues={period === 'day' && showClues} newsClues={newsClues}/>}
     </div>
     {data && <footer className="analysis-foot">价格单位人民币元，均线按当前周期计算。行情每 30 秒尝试更新。</footer>}
+    <MarketResearch code={code} api={api}/>
   </section>;
 }

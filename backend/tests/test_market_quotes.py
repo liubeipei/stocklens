@@ -5,6 +5,17 @@ import pytest
 from app.services import market_quotes
 
 
+def test_tencent_limits_distinguish_touch_and_latest_at_limit():
+    quote = ["0"] * 49
+    quote[33], quote[34], quote[47], quote[48] = "22.00", "18.05", "22.00", "18.00"
+    assert market_quotes._limit_events(quote, 21.5, 20) == [
+        {"direction": "up", "at_limit": False, "price": 22.0},
+    ]
+    assert market_quotes._limit_events(quote, 22, 20)[0]["at_limit"]
+    quote[47], quote[48] = "-1", "-1"
+    assert market_quotes._limit_events(quote, 22, 20) == []
+
+
 def test_server_indicators_have_warmup_and_exclude_today_from_volume_reference():
     bars = [{"close": 10.0, "volume": 100.0} for _ in range(35)]
     bars[-1] = {"close": 15.0, "volume": 200.0}

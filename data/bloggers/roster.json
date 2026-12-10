@@ -2,6 +2,18 @@
   "researched_at": "2026-12-02",
   "bloggers": [
     {
+      "id": "xhs-jingconglee",
+      "name": "景从lee",
+      "platform": "xiaohongshu",
+      "home_url": "https://www.xiaohongshu.com/user/profile/64d2fcb1000000000a020216",
+      "avatar_url": null,
+      "summary": "小红书公开笔记，由 JuFlow 同步。",
+      "source_id": "8b7a7fa0-c1f3-4daa-b274-90c4c7d6a16d",
+      "fetch_status": "ok",
+      "subscribed_at": "2026-12-09",
+      "window_days": 30
+    },
+    {
       "id": "eastmoney-ztzg",
       "name": "中泰证券资管",
       "platform": "eastmoney",

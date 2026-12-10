@@ -22,6 +22,7 @@ from app.services.envfile import load_env_file
 from app.services.bloggers import get_blogger, list_bloggers
 from app.services.hotfeed import get_hot, refresh_market
 from app.services.market_quotes import QuoteNotFound, QuoteUnavailable, get_market_quote
+from app.services.market_research import get_market_research
 from app.services.stock_directory import catalog, company_profile, search_stocks, stock_name
 from app.services import series
 from app.services.offsite import OffsiteUnavailable, get_item, get_offsite, start_auto_refresh
@@ -204,6 +205,14 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/stocks/search":
             needle = query.get("q", [""])[0][:30]
             self.ok(search_stocks(needle, STOCKS.values()), source="directory")
+            return
+
+        research = re.fullmatch(r"/api/stocks/([^/]+)/market-research", path)
+        if research:
+            try:
+                self.ok(get_market_research(research[1], query.get("sector", ["auto"])[0]), source="market")
+            except ValueError as exc:
+                self.fail(400, "INVALID_REQUEST", str(exc))
             return
 
         market = re.fullmatch(r"/api/stocks/([^/]+)/market", path)

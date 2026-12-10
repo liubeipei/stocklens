@@ -131,6 +131,21 @@ def _positive_number(value):
     return number if isfinite(number) and number > 0 else None
 
 
+def _limit_events(quote, price, previous_close):
+    if len(quote) < 49 or previous_close is None:
+        return []
+    events = []
+    for direction, field, session_field in (("up", 47, 33), ("down", 48, 34)):
+        limit = _positive_number(quote[field])
+        extreme = _positive_number(quote[session_field])
+        if limit is None or (limit - previous_close) * (1 if direction == "up" else -1) <= 0:
+            continue
+        at_limit = abs(price - limit) < .001
+        if at_limit or (extreme is not None and abs(extreme - limit) < .001):
+            events.append({"direction": direction, "at_limit": at_limit, "price": limit})
+    return events
+
+
 def add_indicators(bars, *, daily):
     closes, volumes = [], []
     fast = slow = bars[0]["close"]
@@ -204,6 +219,9 @@ def _fetch(code, period, adjust):
         try:
             stamp = datetime.strptime(quote[30], "%Y%m%d%H%M%S")
             latest = {"price": price, "reference": reference, "as_of": stamp.isoformat(sep=" ")}
+            events = _limit_events(quote, price, reference)
+            if events:
+                latest["limit_events"] = events
         except (TypeError, ValueError):
             pass
     return {

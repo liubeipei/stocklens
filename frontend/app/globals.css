@@ -266,20 +266,50 @@ button.stock-card{cursor:pointer}button.stock-card:hover{border-color:#5b9bea;bo
 .analysis-panel button:disabled{cursor:default;opacity:.5}
 .analysis-error button{margin-left:8px;padding:3px 7px}
 .analysis-body{min-height:220px;padding:10px 18px 14px}
-.analysis-readout{display:flex;align-items:baseline;gap:13px;overflow:auto;scrollbar-width:thin;white-space:nowrap;padding:4px 0 9px;font-size:12px;color:var(--secondary)}
-.analysis-readout b{color:var(--text);font-weight:600}
 .analysis-stage{position:relative}
-.analysis-canvas{width:100%;overflow-x:auto;overscroll-behavior-inline:contain;border:1px solid var(--border);border-radius:9px}
-.analysis-canvas svg{display:block;width:100%;min-width:620px;height:auto;background:var(--bg)}
-.analysis-canvas svg text{fill:#596779;font-size:11px}
-.analysis-canvas .analysis-subchart-heading text{font-size:15px;font-weight:550}
-.analysis-subchart-heading rect{fill:#f0f2f5}
-.analysis-gridline{stroke:#e5e9ef;stroke-width:1}
-.analysis-reference,.analysis-crosshair line{stroke:#6d7e92;stroke-width:1;stroke-dasharray:4 3}
-.analysis-line{fill:none;stroke-width:1.45;stroke-linecap:round;stroke-linejoin:round}
-.analysis-hit-target{cursor:crosshair}
-.analysis-hit-target:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.analysis-tooltip{position:absolute;z-index:1;top:8px;right:9px;width:174px;pointer-events:none;background:rgba(255,255,255,.96);border:1px solid #dce4ef;border-radius:9px;box-shadow:0 4px 16px #20334a1c;font-size:12px;padding:8px 10px}
+.finance-stage{border:1px solid var(--border);border-radius:9px;background:var(--bg)}
+.finance-chart-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:9px 12px;background:#f8fafd;border-bottom:1px solid #e6ebf2;border-radius:8px 8px 0 0}
+.finance-chart-tools,.finance-chart-window{display:flex;align-items:center;flex-wrap:wrap;gap:5px 8px}
+.finance-chart-tools:empty{display:none}
+.finance-style-options{display:inline-flex;align-items:center;gap:2px;padding:2px;background:#eaf0f7;border-radius:7px}
+.finance-chart-header button{white-space:nowrap;border:1px solid transparent;border-radius:5px;background:transparent;padding:3px 7px;font-size:12px;color:#43556b}
+.finance-style-options button[aria-pressed=true]{color:#1858a4;background:#fff;border-color:#dce6f3;font-weight:600}
+.finance-chart-header button:hover:enabled{color:#1858a4;background:#eff5fd}
+.finance-chart-header button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.finance-chart-header .finance-indicator-toggle{border-color:#d8e2ef;background:#fff}
+.finance-chart-header .finance-indicator-toggle[aria-pressed=true]{border-color:#c7bce7;background:#f2edfc;color:#50418f}
+.finance-chart-window{gap:5px 11px;color:#536477;font-size:12px;white-space:nowrap}
+.finance-chart-window button{color:#205d9e}
+.finance-chart-window b,.analysis-readout b{color:var(--text);font-variant-numeric:tabular-nums;font-weight:600}
+.analysis-readout{display:flex;flex:1 0 100%;flex-wrap:wrap;align-items:baseline;gap:4px 13px;padding-top:6px;border-top:1px solid #e6ebf2;font-size:12px}
+.analysis-readout span{white-space:nowrap}
+.analysis-readout i{display:inline-block;width:9px;height:2px;margin-right:4px;background:currentColor;vertical-align:middle}
+.analysis-readout .finance-boll-readout{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:2px 7px;white-space:normal}
+.finance-boll-readout i{align-self:center;margin-right:0;background:repeating-linear-gradient(to right,currentColor 0 2px,transparent 2px 4px)}
+.finance-chart-panes{position:relative}
+.finance-main-chart{width:100%;height:clamp(460px,42vw,580px);cursor:crosshair}
+.finance-main-chart:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.finance-subchart-heading{position:absolute;inset-inline:0;z-index:1;display:flex;gap:clamp(4px,1.2vw,12px);align-items:center;overflow:hidden;white-space:nowrap;padding:4px 10px;background:#f0f2f5;color:#526274;font-size:clamp(10px,1.1vw,12px);font-weight:600;pointer-events:none}
+.analysis-limit-chip{font-size:11px;padding:3px 5px;border-radius:5px;background:var(--surface)}
+.analysis-limit-chip.up{background:#fff1f1}.analysis-limit-chip.down{background:#e8f7ef}
+.market-research{padding:12px 18px 16px;border-top:1px solid var(--border);min-width:0}
+.market-research-header{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--border)}
+.market-research-tabs{display:flex;gap:12px}
+.market-research-tabs button,.market-research-refresh{border:0;background:transparent;padding:8px 4px}
+.market-research-tabs button{border-bottom:2px solid transparent;font-weight:600}
+.market-research-tabs button[aria-pressed=true]{color:var(--accent);border-bottom-color:var(--accent)}
+.market-research-refresh{color:var(--accent);font-size:12px;white-space:nowrap}
+.market-research-controls{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin:10px 0}
+.market-research-controls label{display:flex;align-items:center;gap:5px;font-size:12px}
+.market-research-controls select{max-width:100%;padding:5px 7px;border:1px solid var(--border);border-radius:7px;background:#fff}
+.market-research-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr));gap:6px;margin:10px 0 6px}
+.market-research-metrics div{padding:7px 9px;border-radius:8px;background:#f5f8fd}
+.market-research-metrics dt,.market-research-note,.market-research-message{font-size:12px;color:var(--secondary)}
+.market-research-metrics dd{margin:2px 0 0;font-weight:650;white-space:nowrap}
+.market-research-plot{width:100%;height:220px}
+.market-research-note,.market-research-message{margin:6px 0 0}
+.flow-order-sizes div{background:#f5f5f7}
+.analysis-tooltip{position:absolute;z-index:2;top:8px;right:9px;width:174px;pointer-events:none;background:rgba(255,255,255,.96);border:1px solid #dce4ef;border-radius:9px;box-shadow:0 4px 16px #20334a1c;font-size:12px;padding:8px 10px}
 .analysis-tooltip dl,.analysis-range dl{margin:0}
 .analysis-tooltip dl>div{display:flex;justify-content:space-between;align-items:baseline;gap:7px;padding:2px 0}
 .analysis-tooltip dl>div:first-child{padding-bottom:4px;margin-bottom:3px;border-bottom:1px solid var(--border)}
@@ -313,7 +343,10 @@ button.stock-card{cursor:pointer}button.stock-card:hover{border-color:#5b9bea;bo
 @media(max-width:700px){
   .analysis-heading,.analysis-toolbar,.analysis-body,.analysis-foot{padding-inline:11px}
   .analysis-heading-details:has(dl){margin-left:0;width:100%;justify-content:space-between}
-  .analysis-canvas svg{min-width:500px}
+  .finance-main-chart{height:420px}
+  .finance-chart-header{padding:8px}
+  .analysis-readout{gap:3px 9px}
+  .market-research{padding-inline:11px}
   .analysis-tooltip{width:153px;font-size:11px;padding:5px 8px}
   .market-period-tabs button,.stock-feed-tabs button{padding-inline:8px}
   .stock-feed-search{flex:1 1 175px}

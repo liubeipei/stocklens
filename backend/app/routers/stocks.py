@@ -4,6 +4,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
 from ..services.market_quotes import QuoteNotFound, QuoteUnavailable, get_market_quote
+from ..services.market_research import get_market_research
 from ..services.stock_directory import company_profile, search_stocks
 
 router = APIRouter(prefix="/api/stocks", tags=["stocks"])
@@ -63,6 +64,14 @@ def profile(request: Request, code: str):
     if data is None:
         return JSONResponse({"success": False, "error": {"code": "STOCK_NOT_FOUND", "message": "暂无该股票资料"}}, 404)
     return {"success": True, "source": data["source"], "data": data}
+
+
+@router.get("/{code}/market-research")
+def market_research(code: str, sector: str = "auto"):
+    try:
+        return {"success": True, "source": "market", "data": get_market_research(code, sector)}
+    except ValueError as exc:
+        return JSONResponse({"success": False, "error": {"code": "INVALID_REQUEST", "message": str(exc)}}, 400)
 
 
 @router.get("/{code}/news")
